@@ -86,7 +86,17 @@ class AudioRecorder(
 
             while (isRecording && isActive) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                if (read <= 0) continue
+                when (audioReadDisposition(read)) {
+                    AudioReadDisposition.RETRY -> {
+                        delay(10)
+                        continue
+                    }
+                    AudioReadDisposition.ERROR -> {
+                        if (isRecording) Log.w(TAG, "AudioRecord read failed (code=$read)")
+                        break
+                    }
+                    AudioReadDisposition.DATA -> Unit
+                }
 
                 val frameMs = (read / 2) * 1000L / SAMPLE_RATE
                 totalMs += frameMs
@@ -182,9 +192,7 @@ class AudioRecorder(
             }
 
             isRecording = false
-            audioRecord?.stop()
-            audioRecord?.release()
-            audioRecord = null
+            releaseRecorder()
 
             val audio = synchronized(audioBuffer) { audioBuffer.toByteArray() }
             withContext(Dispatchers.Main) {
@@ -199,6 +207,22 @@ class AudioRecorder(
         return true
     }
 
+    @Synchronized
+    private fun releaseRecorder() {
+        val recorder = audioRecord ?: return
+        audioRecord = null
+        try {
+            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+        } catch (error: Exception) {
+            Log.w(TAG, "AudioRecord stop during cleanup failed: ${error.javaClass.simpleName}")
+        }
+        try {
+            recorder.release()
+        } catch (error: Exception) {
+            Log.w(TAG, "AudioRecord release failed: ${error.javaClass.simpleName}")
+        }
+    }
+
     private fun requiredSilenceMs(noiseFloor: Double): Long {
         val noiseRatio = ((noiseFloor - QUIET_NOISE_FLOOR) / (NOISY_NOISE_FLOOR - QUIET_NOISE_FLOOR))
             .coerceIn(0.0, 1.0)
@@ -209,9 +233,7 @@ class AudioRecorder(
         isRecording = false
         recordingJob?.cancel()
         recordingJob = null
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
+        releaseRecorder()
         return synchronized(audioBuffer) { audioBuffer.toByteArray() }
     }
 
