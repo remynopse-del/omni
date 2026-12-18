@@ -57,46 +57,79 @@ class OmniListenerService : Service() {
     override fun onCreate() {
         super.onCreate()
         agentController = AgentController.getInstance(application as OmniApplication)
-
-        // Keep CPU awake so the service survives background
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:listener").apply {
-            acquire()
-        }
-
-        startForeground(NOTIF_ID, buildNotification("Omni is listening..."))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A sticky/system restart has no user-initiated start action. Do not
+        // attempt to recreate a microphone FGS from the background on Android 12+.
+        if (intent == null) {
+            Log.w(TAG, "Ignoring system restart without an explicit listening action")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val action = intent.action
+        if (action == ACTION_STOP) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "Microphone permission missing; refusing to start listening service")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        try {
+            startForeground(NOTIF_ID, buildNotification("Omni is listening..."))
+            if (wakeLock?.isHeld != true) {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:listener").apply {
+                    acquire()
+                }
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to start microphone foreground service (${error.javaClass.simpleName})")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         scope.launch {
-            reloadSettings()
-            when (intent?.action) {
-                ACTION_START_COMMAND_LISTENING -> {
-                    Log.d(TAG, "Manual command listening requested")
-                    cancelReturnToWake()
-                    startedFromWakeWord = false
-                    agentController.onWakeWordDetected()
-                    startCommandListening()
+            try {
+                reloadSettings()
+                when (action) {
+                    ACTION_START_COMMAND_LISTENING -> {
+                        Log.d(TAG, "Manual command listening requested")
+                        cancelReturnToWake()
+                        startedFromWakeWord = false
+                        agentController.onWakeWordDetected()
+                        startCommandListening()
+                    }
+                    ACTION_START_WAKE_WORD -> {
+                        cancelReturnToWake()
+                        startedFromWakeWord = true
+                        startWakeWordListening()
+                    }
+                    ACTION_STOP_COMMAND -> {
+                        cancelReturnToWake()
+                        activeCommandId += 1
+                        isListeningForCommand = false
+                        commandRecorder?.stop()
+                        commandRecorder = null
+                        agentController.reset()
+                        if (wakeWordEnabled && useDeepgramForAll) {
+                            startWakeWordListening()
+                        } else {
+                            shutdown()
+                        }
+                    }
+                    else -> startWakeWordListening()
                 }
-                ACTION_START_WAKE_WORD -> {
-                    cancelReturnToWake()
-                    startedFromWakeWord = true
-                    startWakeWordListening()
-                }
-                ACTION_STOP -> shutdown()
-                ACTION_STOP_COMMAND -> {
-                    cancelReturnToWake()
-                    activeCommandId += 1
-                    isListeningForCommand = false
-                    commandRecorder?.stop()
-                    commandRecorder = null
-                    agentController.reset()
-                    startWakeWordListening()
-                }
-                else -> startWakeWordListening()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Listener startup failed (${error.javaClass.simpleName})")
+                shutdown()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -164,33 +197,13 @@ class OmniListenerService : Service() {
 
     private fun startWakeWordListening() {
         if (!wakeWordEnabled) {
-            deepgramRetryAttempt = 0
-            invalidatePendingDeepgramRequest()
-            Log.d(TAG, "Wake word disabled in settings")
-            updateNotification("Wake word disabled")
-            isListeningForWakeWord = false
-            isListeningForCommand = false
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            deepgramClient?.stop()
-            deepgramClient = null
-            activeDeepgramMode = null
-            activeDeepgramConfig = null
+            Log.d(TAG, "Wake word disabled in settings; stopping listener service")
+            shutdown()
             return
         }
         if (!useDeepgramForAll) {
-            deepgramRetryAttempt = 0
-            invalidatePendingDeepgramRequest()
-            Log.d(TAG, "Skipping wake word until Deepgram speech is available. Use Start Listening button instead.")
-            updateNotification("Deepgram required for wake word")
-            isListeningForWakeWord = false
-            isListeningForCommand = false
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            deepgramClient?.stop()
-            deepgramClient = null
-            activeDeepgramMode = null
-            activeDeepgramConfig = null
+            Log.d(TAG, "Deepgram wake-word provider unavailable; stopping listener service")
+            shutdown()
             return
         }
         if (
