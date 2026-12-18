@@ -23,6 +23,7 @@ import com.omni.assistant.data.Rect
 import com.omni.assistant.data.ScreenElement
 import com.omni.assistant.util.SensitiveAppGuard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -211,7 +212,7 @@ class OmniAccessibilityService : AccessibilityService() {
 
     // ─── Action Validation & Execution ────────────────────────────────────
 
-    fun executeAction(action: AgentAction): ActionResult {
+    suspend fun executeAction(action: AgentAction): ActionResult {
         if (suspended.value) return ActionResult(false, "Blocked: sensitive app in foreground")
 
         // Stop obvious commit controls before tapping them. This is a label-based
@@ -277,8 +278,12 @@ class OmniAccessibilityService : AccessibilityService() {
                 else ActionResult(false, "Failed to open URL: ${action.url.take(60)}")
             }
             is AgentAction.Wait -> {
-                Thread.sleep(action.ms)
-                ActionResult(true, "Waited ${action.ms}ms")
+                if (action.ms !in 0L..10_000L) {
+                    ActionResult(false, "Wait duration must be between 0 and 10000 milliseconds")
+                } else {
+                    delay(action.ms)
+                    ActionResult(true, "Waited ${action.ms}ms")
+                }
             }
             is AgentAction.Done -> ActionResult(true, "Done")
         }
@@ -406,7 +411,7 @@ class OmniAccessibilityService : AccessibilityService() {
         return null // validation passed
     }
 
-    private fun executeTap(action: AgentAction.Tap): Boolean {
+    private suspend fun executeTap(action: AgentAction.Tap): Boolean {
         if (action.nodeId != null) {
             val root = rootInActiveWindow
             if (root != null) {
@@ -421,23 +426,21 @@ class OmniAccessibilityService : AccessibilityService() {
                             node.recycle()
                             return true
                         }
-                        // Node found but click didn't stick — tap its bounds center
-                        val b = android.graphics.Rect()
-                        target.getBoundsInScreen(b)
+                        val bounds = android.graphics.Rect()
+                        target.getBoundsInScreen(bounds)
                         if (clickable != null && clickable != node) clickable.recycle()
                         node.recycle()
-                        if (b.width() > 0 && b.height() > 0) {
-                            return performTapGesture(b.exactCenterX(), b.exactCenterY())
+                        if (bounds.width() > 0 && bounds.height() > 0) {
+                            return performTapGesture(bounds.exactCenterX(), bounds.exactCenterY())
                         }
                     }
                 } finally {
                     root.recycle()
                 }
             }
-            // Node not found — try to parse bounds from our synthetic ID
-            parseBoundsId(action.nodeId)?.let { (l, t, r, b) ->
+            parseBoundsId(action.nodeId)?.let { (left, top, right, bottom) ->
                 Log.d(TAG, "tap: node '${action.nodeId}' not found, tapping bounds center")
-                return performTapGesture((l + r) / 2f, (t + b) / 2f)
+                return performTapGesture((left + right) / 2f, (top + bottom) / 2f)
             }
         }
         val x = action.x?.toFloat() ?: return false
@@ -471,24 +474,83 @@ class OmniAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun performTapGesture(x: Float, y: Float): Boolean {
+    private suspend fun performTapGesture(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
             .build()
-        var result = false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription) {
-                result = true
-                latch.countDown()
+        return dispatchGestureAndAwait(gesture)
+    }
+
+    private suspend fun dispatchGestureAndAwait(gesture: GestureDescription): Boolean =
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription) {
+                        if (continuation.isActive) continuation.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }, null)
+                if (!accepted && continuation.isActive) continuation.resume(false)
             }
-            override fun onCancelled(gestureDescription: GestureDescription) {
-                latch.countDown()
+        }
+
+    private suspend fun executeType(action: AgentAction.TypeText): Boolean {
+        if (action.nodeId != null) {
+            val initialRoot = rootInActiveWindow ?: return false
+            val initialNode = try {
+                findNodeById(initialRoot, action.nodeId)
+            } finally {
+                initialRoot.recycle()
+            } ?: return false
+
+            val isEditable = initialNode.isEditable
+            val focused = if (isEditable) initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) else false
+            initialNode.recycle()
+            if (!isEditable) return false
+            if (focused) delay(200)
+
+            // Reacquire the node after focus changes; never type through a stale node handle.
+            val freshRoot = rootInActiveWindow ?: return false
+            try {
+                val freshNode = findNodeById(freshRoot, action.nodeId) ?: return false
+                try {
+                    if (!freshNode.isEnabled || !freshNode.isEditable) return false
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
+                    }
+                    return freshNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                } finally {
+                    freshNode.recycle()
+                }
+            } finally {
+                freshRoot.recycle()
             }
-        }, null)
-        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        return result
+        }
+
+        if (action.x != null && action.y != null) {
+            if (!performTapGesture(action.x.toFloat(), action.y.toFloat())) return false
+            delay(300)
+        }
+
+        val root = rootInActiveWindow ?: return false
+        try {
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            try {
+                if (!focused.isEnabled || !focused.isEditable) return false
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
+                }
+                return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } finally {
+                focused.recycle()
+            }
+        } finally {
+            root.recycle()
+        }
     }
 
     private fun executeType(action: AgentAction.TypeText): Boolean {
@@ -534,18 +596,18 @@ class OmniAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun executeSwipe(action: AgentAction.Swipe): Boolean {
+    private suspend fun executeSwipe(action: AgentAction.Swipe): Boolean {
         val display = resources.displayMetrics
-        val w = display.widthPixels.toFloat()
-        val h = display.heightPixels.toFloat()
-        val cx = w / 2
-        val cy = h / 2
+        val width = display.widthPixels.toFloat()
+        val height = display.heightPixels.toFloat()
+        val centerX = width / 2
+        val centerY = height / 2
         val (startX, startY, endX, endY) = when (action.direction.lowercase()) {
-            "up" -> listOf(cx, cy + 400, cx, cy - 400)
-            "down" -> listOf(cx, cy - 400, cx, cy + 400)
-            "left" -> listOf(cx + 400, cy, cx - 400, cy)
-            "right" -> listOf(cx - 400, cy, cx + 400, cy)
-            else -> listOf(cx, cy + 400, cx, cy - 400)
+            "up" -> listOf(centerX, centerY + 400, centerX, centerY - 400)
+            "down" -> listOf(centerX, centerY - 400, centerX, centerY + 400)
+            "left" -> listOf(centerX + 400, centerY, centerX - 400, centerY)
+            "right" -> listOf(centerX - 400, centerY, centerX + 400, centerY)
+            else -> return false
         }
         val path = Path().apply {
             moveTo(startX, startY)
@@ -554,17 +616,10 @@ class OmniAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 300))
             .build()
-        var result = false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(g: GestureDescription) { result = true; latch.countDown() }
-            override fun onCancelled(g: GestureDescription) { latch.countDown() }
-        }, null)
-        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        return result
+        return dispatchGestureAndAwait(gesture)
     }
 
-    private fun executeScroll(action: AgentAction.Scroll): Boolean {
+    private suspend fun executeScroll(action: AgentAction.Scroll): Boolean {
         if (action.nodeId != null) {
             val root = rootInActiveWindow
             if (root != null) {
