@@ -28,7 +28,8 @@ class DeepgramClient(
     private val onCommandComplete: (String) -> Unit = {},
     private val onNoCommand: () -> Unit = {},
     private val onAudioLevel: (Float) -> Unit = {},
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onConnected: () -> Unit = {}
 ) {
 
     private var webSocket: WebSocket? = null
@@ -122,6 +123,7 @@ class DeepgramClient(
                     wsOpen = true
                     Log.d(TAG, "WS open, drained ${drained / 1024}KB pre-handshake audio")
                 }
+                onConnected()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
