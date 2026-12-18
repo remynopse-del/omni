@@ -83,11 +83,17 @@ class AudioRecorder(
             var noiseFloor = 0.0
             var calibrationMs = 0L
             var lastLogMs = 0L
+            var consecutiveEmptyReads = 0
 
             while (isRecording && isActive) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
                 when (audioReadDisposition(read)) {
                     AudioReadDisposition.RETRY -> {
+                        consecutiveEmptyReads++
+                        if (consecutiveEmptyReads >= MAX_EMPTY_READS) {
+                            Log.w(TAG, "AudioRecord returned no data repeatedly")
+                            break
+                        }
                         delay(10)
                         continue
                     }
@@ -95,7 +101,7 @@ class AudioRecorder(
                         if (isRecording) Log.w(TAG, "AudioRecord read failed (code=$read)")
                         break
                     }
-                    AudioReadDisposition.DATA -> Unit
+                    AudioReadDisposition.DATA -> consecutiveEmptyReads = 0
                 }
 
                 val frameMs = (read / 2) * 1000L / SAMPLE_RATE
@@ -255,5 +261,6 @@ class AudioRecorder(
         private const val MAX_WAIT_FOR_SPEECH_MS = 6_000L
         private const val MAX_RECORDING_AFTER_SPEECH_MS = 12_000L
         private const val MAX_RECORDING_MS = 30_000L  // 30s max
+        private const val MAX_EMPTY_READS = 100
     }
 }
