@@ -184,24 +184,13 @@ class AgentController private constructor(private val app: OmniApplication) {
                 addLog("Resumed")
             }
 
-            // ── Auto-recovery: force actions when stuck ──
-            if (consecutiveUnchanged >= 5) {
-                addLog("Auto-recovery: pressing HOME after $consecutiveUnchanged stuck steps")
-                withContext(Dispatchers.Main) { service.executeAction(AgentAction.PressHome) }
-                history.add(mapOf("role" to "user", "content" to "System auto-recovery: pressed HOME because screen was unchanged for $consecutiveUnchanged steps."))
-                recentActions.add("press_home")
-                consecutiveUnchanged = 0
-                delay(1000)
-                continue
-            }
+            // ── Safe stop: do not navigate away automatically when stuck ──
+            // BACK/HOME can discard forms, change app context, or interrupt a user flow.
+            // Stop and ask the user to intervene instead of issuing an unrequested action.
             if (consecutiveUnchanged >= 3) {
-                addLog("Auto-recovery: pressing BACK after $consecutiveUnchanged stuck steps")
-                withContext(Dispatchers.Main) { service.executeAction(AgentAction.PressBack) }
-                history.add(mapOf("role" to "user", "content" to "System auto-recovery: pressed BACK because screen was unchanged for $consecutiveUnchanged steps."))
-                recentActions.add("press_back")
-                consecutiveUnchanged = 0
-                delay(500)
-                continue
+                addLog("Paused: screen has not changed after repeated observations. Please review the phone and resume with a new command.")
+                fail("I paused because the screen did not change. No automatic Back or Home action was taken.")
+                return
             }
 
             // Capture annotated screenshot (Set-of-Marks) + legend
