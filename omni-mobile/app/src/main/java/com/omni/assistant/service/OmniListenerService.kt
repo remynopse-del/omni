@@ -362,7 +362,7 @@ class OmniListenerService : Service() {
             activeDeepgramMode = mode
             activeDeepgramConfig = config
 
-            deepgramClient = DeepgramClient(
+            val client = DeepgramClient(
                 websocketUrl = prepareDeepgramUrl(session.url, mode),
                 accessToken = session.accessToken,
                 language = cachedSpeechLanguage,
@@ -481,13 +481,14 @@ class OmniListenerService : Service() {
                         scheduleDeepgramRetry(mode)
                     }
                 },
-                onConnected = {
-                    scope.launch {
-                        if (requestId == deepgramRequestId) deepgramRetryAttempt = 0
-                    }
-                }
             )
-            deepgramClient?.start(this@OmniListenerService, mode)
+            client.setOnConnectedListener {
+                scope.launch {
+                    if (requestId == deepgramRequestId) deepgramRetryAttempt = 0
+                }
+            }
+            deepgramClient = client
+            client.start(this@OmniListenerService, mode)
         }
     }
 
