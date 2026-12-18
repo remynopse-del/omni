@@ -53,6 +53,7 @@ class AgentController private constructor(private val app: OmniApplication) {
         scheduleTerminalResetIfDone()
         if (success) {
             scope.launch {
+                if (!app.settingsRepository.memoryEnabled.first()) return@launch
                 try {
                     llmClient.saveMemory(pending.goal, pending.actions, pending.appContext, pending.steps)
                 } catch (e: Exception) {
@@ -258,13 +259,17 @@ class AgentController private constructor(private val app: OmniApplication) {
         _status.value = AgentStatus.Processing(goal)
         addLog("Starting task: $goal")
 
-        // Query MobileRAG for similar past runs
-        val pastGuidance = try {
-            llmClient.searchMemories(goal)
-        } catch (e: Exception) {
-            Log.w("AgentController", "Memory search failed: ${e.message}")
-            null
-        }
+        // Task memory is opt-in and disabled by default. Do not send the goal
+        // to the backend for retrieval unless the user enabled this setting.
+        val memoryEnabled = app.settingsRepository.memoryEnabled.first()
+        val pastGuidance = if (memoryEnabled) {
+            try {
+                llmClient.searchMemories(goal)
+            } catch (e: Exception) {
+                Log.w("AgentController", "Memory search failed: ${e.message}")
+                null
+            }
+        } else null
 
         for (step in 1..maxSteps) {
             if (OmniAccessibilityService.suspended.value) {
@@ -325,8 +330,8 @@ class AgentController private constructor(private val app: OmniApplication) {
             addLog("Think: ${response.think}")
             addLog("Action: ${response.actionType}")
             _currentThink.value = response.think.ifBlank { response.actionType }
-            // Store compressed history (think + action type only, not raw JSON)
-            history.add(mapOf("role" to "assistant", "content" to response.rawJson))
+            // Do not carry exact typed text or private URLs into later prompt turns.
+            history.add(mapOf("role" to "assistant", "content" to "Action type: ${response.actionType}"))
             _status.value = AgentStatus.Executing(goal, step, maxSteps, response.actionType)
 
             if (response.action is AgentAction.Done) {
@@ -335,7 +340,7 @@ class AgentController private constructor(private val app: OmniApplication) {
                 addLog("Done: ${done.reason}")
                 speak(done.reason)
                 // Offer user to confirm memory save
-                if (executedActions.isNotEmpty()) {
+                if (executedActions.isNotEmpty() && app.settingsRepository.memoryEnabled.first()) {
                     _pendingMemory.value = PendingMemory(goal, executedActions.toList(), targetApp.ifBlank { fgApp }, step)
                 }
                 return
@@ -357,7 +362,7 @@ class AgentController private constructor(private val app: OmniApplication) {
             addLog("Result: ${result.description}")
             // Track for MobileRAG memory
             if (result.success) {
-                executedActions.add(mapOf("action" to response.actionType, "params" to response.rawJson.take(200)))
+                executedActions.add(ActionMemorySanitizer.summarize(response.action))
             }
 
             // Keep feedback factual: this summary is from the screen used to
