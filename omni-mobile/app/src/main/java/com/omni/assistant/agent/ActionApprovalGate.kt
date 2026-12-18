@@ -50,10 +50,17 @@ class ActionApprovalGate(
         require(actionDescriptor.isNotBlank()) { "Action descriptor must not be blank" }
         require(screenSignature.isNotBlank()) { "Screen signature must not be blank" }
 
+        val ticketId = idFactory()
+        require(ticketId.isNotBlank()) { "Approval ticket ID must not be blank" }
+        val expiresAt = try {
+            Math.addExact(nowMillis, ttlMillis)
+        } catch (_: ArithmeticException) {
+            throw IllegalArgumentException("Approval ticket expiry exceeds the supported time range")
+        }
         val ticket = Ticket(
-            id = idFactory(),
+            id = ticketId,
             actionFingerprint = fingerprint(actionDescriptor),
-            expiresAtMillis = nowMillis + ttlMillis,
+            expiresAtMillis = expiresAt,
         )
         pending = Pending(ticket, fingerprint(screenSignature))
         return ticket
@@ -92,6 +99,17 @@ class ActionApprovalGate(
 
     @Synchronized
     fun hasPendingTicket(): Boolean = pending != null
+
+    /** Clears expired tickets before reporting pending state. Use a monotonic clock. */
+    @Synchronized
+    fun hasPendingTicket(nowMillis: Long): Boolean {
+        val current = pending ?: return false
+        if (nowMillis >= current.ticket.expiresAtMillis) {
+            pending = null
+            return false
+        }
+        return true
+    }
 
     private fun fingerprint(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
