@@ -53,11 +53,6 @@ class OmniListenerService : Service() {
     private var cachedSpeechLanguage = ""
     private var cachedWakeWord = "hey omni"
 
-    // Pre-provisioned command session — fetched during wake word mode
-    // so there's no delay when the wake word fires.
-    private var preProvisionedSession: com.omni.assistant.speech.DeepgramSession? = null
-    private var preProvisionJob: Job? = null
-
     override fun onCreate() {
         super.onCreate()
         agentController = AgentController.getInstance(application as OmniApplication)
@@ -108,7 +103,6 @@ class OmniListenerService : Service() {
     override fun onDestroy() {
         invalidatePendingDeepgramRequest()
         cancelReturnToWake()
-        preProvisionJob?.cancel()
         activeCommandId++
         isListeningForWakeWord = false
         isListeningForCommand = false
@@ -120,7 +114,6 @@ class OmniListenerService : Service() {
         deepgramClient = null
         activeDeepgramMode = null
         activeDeepgramConfig = null
-        preProvisionedSession = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         scope.cancel()
@@ -153,8 +146,6 @@ class OmniListenerService : Service() {
     private fun startWakeWordListening() {
         if (!wakeWordEnabled) {
             invalidatePendingDeepgramRequest()
-            preProvisionJob?.cancel()
-            preProvisionedSession = null
             Log.d(TAG, "Wake word disabled in settings")
             updateNotification("Wake word disabled")
             isListeningForWakeWord = false
@@ -202,7 +193,6 @@ class OmniListenerService : Service() {
         speechRecognizer?.destroy()
         speechRecognizer = null
         startOrSwitchDeepgram(ListenMode.WAKE_WORD)
-        preProvisionCommandSession()
     }
 
     private fun startCommandListening() {
@@ -290,22 +280,6 @@ class OmniListenerService : Service() {
 
     // ─── Deepgram ────────────────────────────────────────────────────────────
 
-    private fun preProvisionCommandSession() {
-        preProvisionJob?.cancel()
-        preProvisionedSession = null
-        preProvisionJob = scope.launch {
-            val session = runCatching {
-                val keyterms = collectKeyterms()
-                DeepgramSessionClient(application as OmniApplication)
-                    .create(cachedSpeechLanguage, DEEPGRAM_COMMAND_MODEL, keyterms)
-            }.getOrNull()
-            if (session != null) {
-                preProvisionedSession = session
-                Log.d(TAG, "Command session pre-provisioned")
-            }
-        }
-    }
-
     private fun startOrSwitchDeepgram(mode: ListenMode) {
         val existing = deepgramClient
         val config = deepgramConfig(mode)
@@ -334,30 +308,25 @@ class OmniListenerService : Service() {
         pendingDeepgramConfig = config
 
         scope.launch {
-            val session = if (mode == ListenMode.COMMAND && preProvisionedSession != null) {
-                Log.d(TAG, "Using pre-provisioned command session")
-                preProvisionedSession!!.also { preProvisionedSession = null }
-            } else {
-                runCatching {
-                    val model = if (mode == ListenMode.WAKE_WORD) DEEPGRAM_WAKE_MODEL else DEEPGRAM_COMMAND_MODEL
-                    val keyterms = if (mode == ListenMode.COMMAND) collectKeyterms() else emptyList()
-                    DeepgramSessionClient(application as OmniApplication)
-                        .create(cachedSpeechLanguage, model, keyterms)
-                }.getOrElse { error ->
-                    if (requestId == deepgramRequestId) {
-                        pendingDeepgramMode = null
-                        pendingDeepgramConfig = null
-                    }
-                    Log.e(TAG, "Deepgram session setup failed (${error.javaClass.simpleName})")
-                    if (mode == ListenMode.COMMAND && isListeningForCommand) {
-                        Log.d(TAG, "Falling back to built-in recognizer for command")
-                        updateNotification("Listening... speak your command")
-                        startBuiltinRecognizer(wakeWordMode = false)
-                    } else {
-                        updateNotification("Speech service unavailable")
-                    }
-                    return@launch
+            val session = runCatching {
+                val model = if (mode == ListenMode.WAKE_WORD) DEEPGRAM_WAKE_MODEL else DEEPGRAM_COMMAND_MODEL
+                val keyterms = if (mode == ListenMode.COMMAND) collectKeyterms() else emptyList()
+                DeepgramSessionClient(application as OmniApplication)
+                    .create(cachedSpeechLanguage, model, keyterms)
+            }.getOrElse { error ->
+                if (requestId == deepgramRequestId) {
+                    pendingDeepgramMode = null
+                    pendingDeepgramConfig = null
                 }
+                Log.e(TAG, "Deepgram session setup failed (${error.javaClass.simpleName})")
+                if (mode == ListenMode.COMMAND && isListeningForCommand) {
+                    Log.d(TAG, "Falling back to built-in recognizer for command")
+                    updateNotification("Listening... speak your command")
+                    startBuiltinRecognizer(wakeWordMode = false)
+                } else {
+                    updateNotification("Speech service unavailable")
+                }
+                return@launch
             }
             if (requestId != deepgramRequestId) return@launch
             pendingDeepgramMode = null
@@ -468,9 +437,8 @@ class OmniListenerService : Service() {
                             return@launch
                         }
                         delay(2000)
-                        if (isListeningForWakeWord || isListeningForCommand) {
-                            val retryMode = if (isListeningForWakeWord) ListenMode.WAKE_WORD else ListenMode.COMMAND
-                            startOrSwitchDeepgram(retryMode)
+                        if (isListeningForWakeWord) {
+                            startOrSwitchDeepgram(ListenMode.WAKE_WORD)
                         }
                     }
                 }
