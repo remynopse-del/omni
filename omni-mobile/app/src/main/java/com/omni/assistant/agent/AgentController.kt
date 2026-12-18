@@ -238,8 +238,7 @@ class AgentController private constructor(private val app: OmniApplication) {
             return
         }
 
-        val service = OmniAccessibilityService.instance
-        if (service == null) {
+        if (OmniAccessibilityService.instance == null) {
             fail("Accessibility service not enabled. Please enable Omni in Accessibility Settings.")
             speak("Please enable Omni in Accessibility Settings first.")
             return
@@ -275,8 +274,27 @@ class AgentController private constructor(private val app: OmniApplication) {
             if (OmniAccessibilityService.suspended.value) {
                 addLog("Paused - sensitive app detected, waiting...")
                 _status.value = AgentStatus.Executing(goal, step, maxSteps, "Paused (banking app)")
-                OmniAccessibilityService.suspended.first { !it }
+                val resumed = withTimeoutOrNull(120_000L) {
+                    OmniAccessibilityService.suspended.first { !it }
+                    true
+                } ?: false
+                if (!resumed) {
+                    val reason = "I stopped because Omni's Accessibility service was not re-enabled within two minutes. Please enable it and start a new task."
+                    fail(reason)
+                    speak(reason)
+                    return
+                }
                 addLog("Resumed")
+            }
+
+            // Reacquire after every suspension: Android may have created a new
+            // AccessibilityService instance while the task was paused.
+            val service = OmniAccessibilityService.instance
+            if (service == null) {
+                val reason = "Accessibility service disconnected. Please re-enable Omni and start a new task."
+                fail(reason)
+                speak(reason)
+                return
             }
 
             // Safe stop instead of issuing unrequested BACK/HOME actions.
@@ -295,9 +313,16 @@ class AgentController private constructor(private val app: OmniApplication) {
                 Log.w("AgentController", "Annotated screen failed: ${e.message}")
                 null
             }
+            // Discard observations from a service instance that disconnected or was replaced.
+            if (OmniAccessibilityService.suspended.value || OmniAccessibilityService.instance !== service) {
+                continue
+            }
             // Fallback to text-only if screenshot fails
             val screenLegend = annotated?.legend
                 ?: withContext(Dispatchers.Main) { service.getCompactScreenDescription() }
+            if (OmniAccessibilityService.suspended.value || OmniAccessibilityService.instance !== service) {
+                continue
+            }
 
             val screenHash = screenLegend.hashCode().toString()
             consecutiveUnchanged = trackScreenChanges(screenHash, lastScreenHash, consecutiveUnchanged)
@@ -325,6 +350,11 @@ class AgentController private constructor(private val app: OmniApplication) {
                 addLog("LLM error: ${e.message}")
                 fail("LLM error: ${e.message}")
                 return
+            }
+
+            if (OmniAccessibilityService.suspended.value || OmniAccessibilityService.instance !== service) {
+                addLog("Discarded response because the Accessibility service changed during the request")
+                continue
             }
 
             addLog("Think: ${response.think}")
@@ -358,7 +388,17 @@ class AgentController private constructor(private val app: OmniApplication) {
             recentActions.add(actionKey)
             if (recentActions.size > 5) recentActions.removeAt(0)
 
-            val result = withContext(Dispatchers.Main) { service.executeAction(response.action) }
+            val result = withContext(Dispatchers.Main) {
+                if (OmniAccessibilityService.suspended.value || OmniAccessibilityService.instance !== service) {
+                    null
+                } else {
+                    service.executeAction(response.action)
+                }
+            }
+            if (result == null) {
+                addLog("Action not executed because the Accessibility service disconnected or changed")
+                continue
+            }
             addLog("Result: ${result.description}")
             // Track for MobileRAG memory
             if (result.success) {
