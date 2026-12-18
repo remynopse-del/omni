@@ -67,9 +67,14 @@ class AudioRecorder(
         try {
             audioRecord?.startRecording()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start command audio recorder: ${e.message}")
+            Log.e(TAG, "Failed to start command audio recorder (${e.javaClass.simpleName})")
             audioRecord?.release()
             audioRecord = null
+            return false
+        }
+        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            releaseRecorder()
+            Log.w(TAG, "AudioRecord did not enter recording state")
             return false
         }
         isRecording = true
@@ -86,7 +91,12 @@ class AudioRecorder(
             var consecutiveEmptyReads = 0
 
             while (isRecording && isActive) {
-                val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                val read = try {
+                    audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                } catch (error: Exception) {
+                    if (isRecording) Log.w(TAG, "AudioRecord read threw (${error.javaClass.simpleName})")
+                    -1
+                }
                 when (audioReadDisposition(read)) {
                     AudioReadDisposition.RETRY -> {
                         consecutiveEmptyReads++

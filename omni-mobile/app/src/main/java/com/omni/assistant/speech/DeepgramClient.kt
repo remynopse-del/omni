@@ -101,7 +101,7 @@ class DeepgramClient(
             pendingAudio.clear()
             pendingBytes = 0
         }
-        startAudioCapture(context)
+        if (!startAudioCapture(context)) return
 
         val request = Request.Builder()
             .url(websocketUrl)
@@ -135,15 +135,15 @@ class DeepgramClient(
             Log.e(TAG, "WebSocket transport failed (${t.javaClass.simpleName})")
                 wsOpen = false
                 isRecording = false
-                onError("Connection failed: ${t.message}")
+                onError("Speech connection failed")
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                Log.d(TAG, "WebSocket closed: $reason")
+                Log.d(TAG, "WebSocket closed (code=$code)")
                 wsOpen = false
                 isRecording = false
                 if (!intentionallyStopping) {
-                    onError("Connection closed: $code $reason")
+                    onError("Speech connection closed (code=$code)")
                 }
             }
         })
@@ -165,6 +165,7 @@ class DeepgramClient(
         }
     }
 
+    @Synchronized
     fun stop() {
         intentionallyStopping = true
         wsOpen = false
@@ -176,9 +177,7 @@ class DeepgramClient(
         try { webSocket?.send("{\"type\": \"CloseStream\"}") } catch (_: Exception) {}
         webSocket?.close(1000, "Done")
         webSocket = null
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
+        releaseAudioRecord()
         synchronized(pendingAudio) {
             pendingAudio.clear()
             pendingBytes = 0
@@ -187,10 +186,14 @@ class DeepgramClient(
 
     // ─── Audio Capture ───────────────────────────────────────────────────────
 
-    private fun startAudioCapture(context: Context) {
+    private fun startAudioCapture(context: Context): Boolean {
         val bufferSize = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
+        if (bufferSize <= 0) {
+            onError("Invalid microphone buffer size")
+            return false
+        }
 
         // MIC first: on Samsung A54, MIC with DSP gain gives a louder signal
         // than UNPROCESSED. Avoid VOICE_RECOGNITION here: it can initialize
@@ -207,7 +210,7 @@ class DeepgramClient(
                     AudioFormat.ENCODING_PCM_16BIT, bufferSize * 2)
             } catch (_: SecurityException) {
                 onError("Microphone permission not granted")
-                return
+                return false
             } catch (_: Exception) { continue }
             if (rec.state == AudioRecord.STATE_INITIALIZED) {
                 Log.d(TAG, "Using audio source=$src")
@@ -221,16 +224,25 @@ class DeepgramClient(
 
         if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
             onError("Failed to initialize audio recorder")
-            return
+            return false
         }
 
         try {
             audioRecord?.startRecording()
         } catch (_: SecurityException) {
-            audioRecord?.release()
-            audioRecord = null
+            releaseAudioRecord()
             onError("Microphone permission not granted")
-            return
+            return false
+        } catch (error: Exception) {
+            releaseAudioRecord()
+            Log.w(TAG, "AudioRecord start failed (${error.javaClass.simpleName})")
+            onError("Failed to start microphone capture")
+            return false
+        }
+        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            releaseAudioRecord()
+            onError("Microphone did not enter recording state")
+            return false
         }
         isRecording = true
 
@@ -240,13 +252,19 @@ class DeepgramClient(
             var lastLogMs = 0L
             var lastLevelMs = 0L
             var zeroPeakMs = 0L
+            var consecutiveEmptyReads = 0
             // DC offset tracker (running mean) and pre-emphasis state across reads —
             // pre-emphasis y[n] = x[n] - 0.97*x[n-1] boosts high frequencies so
             // consonants survive the gain/soft-clip stage.
             var dcOffset = 0.0
             var prevSample = 0
             while (isRecording && isActive) {
-                val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                val read = try {
+                    audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                } catch (error: Exception) {
+                    if (isRecording) Log.w(TAG, "AudioRecord read threw (${error.javaClass.simpleName})")
+                    -1
+                }
                 when (audioReadDisposition(read)) {
                     AudioReadDisposition.RETRY -> {
                         consecutiveEmptyReads++
@@ -377,19 +395,32 @@ class DeepgramClient(
                     }
                 }
             }
+            releaseAudioRecord()
             Log.d(TAG, "Audio capture stopped, total=${bytesSent / 1024}KB")
         }
+        return true
     }
 
+    @Synchronized
+    private fun releaseAudioRecord() {
+        val recorder = audioRecord ?: return
+        audioRecord = null
+        try {
+            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+        } catch (_: Exception) {}
+        try {
+            recorder.release()
+        } catch (_: Exception) {}
+    }
+
+    @Synchronized
     private fun reopenAudioSource(sources: IntArray, startIndex: Int, bufferSize: Int): Int? {
         if (!isRecording) return null
 
-        val previous = audioRecord
-        try { previous?.stop() } catch (_: Exception) {}
-        try { previous?.release() } catch (_: Exception) {}
-        audioRecord = null
+        releaseAudioRecord()
 
         for (index in startIndex until sources.size) {
+            if (!isRecording) return null
             val source = sources[index]
             val rec = try {
                 AudioRecord(
@@ -412,11 +443,23 @@ class DeepgramClient(
                 try {
                     rec.startRecording()
                 } catch (_: SecurityException) {
-                    rec.release()
+                    runCatching { rec.release() }
                     audioRecord = null
                     isRecording = false
                     onError("Microphone permission not granted")
                     return null
+                } catch (error: Exception) {
+                    runCatching { rec.release() }
+                    audioRecord = null
+                    Log.w(TAG, "Fallback audio source failed to start (${error.javaClass.simpleName})")
+                    continue
+                }
+                if (!isRecording || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                    audioRecord = null
+                    if (!isRecording) return null
+                    continue
                 }
                 Log.w(TAG, "Wake audio source was silent; switched to source=$source")
                 return index
