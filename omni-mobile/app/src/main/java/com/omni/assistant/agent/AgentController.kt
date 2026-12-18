@@ -3,6 +3,7 @@ package com.omni.assistant.agent
 import android.content.Intent
 import android.util.Log
 import android.speech.tts.TextToSpeech
+import android.os.SystemClock
 import com.omni.assistant.OmniApplication
 import com.omni.assistant.data.AgentAction
 import com.omni.assistant.data.AgentStatus
@@ -17,6 +18,11 @@ class AgentController private constructor(private val app: OmniApplication) {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val llmClient = LLMClient(app)
+    private val approvalCoordinator = ActionApprovalCoordinator()
+    private val approvalAwaiter = ActionApprovalAwaiter()
+    private val _pendingApproval = MutableStateFlow<ActionApprovalPrompt?>(null)
+    /** Ephemeral prompt state for the Compose review dialog. */
+    val pendingApproval: StateFlow<ActionApprovalPrompt?> = _pendingApproval.asStateFlow()
     private var agentJob: Job? = null
     private var terminalResetJob: Job? = null
     private var tts: TextToSpeech? = null
@@ -107,6 +113,7 @@ class AgentController private constructor(private val app: OmniApplication) {
     }
 
     fun onCommandReceived(command: String, candidates: List<String> = listOf(command)) {
+        cancelPendingApproval()
         cancelTerminalReset()
         addLog("User: $command")
         _currentThink.value = command
@@ -124,7 +131,87 @@ class AgentController private constructor(private val app: OmniApplication) {
         } catch (_: Exception) {}
     }
 
+    /**
+     * Publish a review prompt and suspend the caller until the user responds.
+     * A positive response is NOT authorization: the caller must rebuild the
+     * descriptor from fresh Accessibility state and call
+     * consumeApprovalAfterRevalidation before executing.
+     */
+    suspend fun requestActionApproval(
+        action: AgentAction,
+        appPackage: String,
+        screenDescription: String,
+        targetLabel: String? = null,
+    ): String? {
+        if (OmniAccessibilityService.suspended.value || appPackage.isBlank() || screenDescription.isBlank()) return null
+        val descriptor = try {
+            ActionApprovalDescriptor.create(action, appPackage, screenDescription, targetLabel)
+        } catch (_: IllegalArgumentException) { return null }
+        val prompt = try {
+            approvalCoordinator.request(
+                actionDescriptor = descriptor.action,
+                screenSignature = descriptor.screen,
+                nowElapsedRealtime = SystemClock.elapsedRealtime(),
+            ) { ticketId, expiry ->
+                ActionApprovalPrompt.create(ticketId, appPackage, action, targetLabel, expiry)
+            }
+        } catch (_: Exception) { return null }
+        _pendingApproval.value = prompt
+        val approved = try {
+            approvalAwaiter.awaitDecision(prompt) { SystemClock.elapsedRealtime() }
+        } catch (cancelled: CancellationException) {
+            approvalCoordinator.cancel()
+            throw cancelled
+        } finally {
+            _pendingApproval.value = null
+        }
+        if (!approved) {
+            approvalCoordinator.cancel()
+            return null
+        }
+        return prompt.ticketId
+    }
+
+    /** UI response only. A true result must never directly execute an action. */
+    fun respondToApproval(ticketId: String, approved: Boolean): Boolean {
+        val active = _pendingApproval.value ?: return false
+        if (active.ticketId != ticketId) return false
+        if (!approved) approvalCoordinator.cancel()
+        _pendingApproval.value = null
+        val resolved = approvalAwaiter.resolve(ticketId, approved)
+        if (!resolved) approvalCoordinator.cancel()
+        return resolved
+    }
+
+    /** Consume only after rebuilding descriptors from a freshly reacquired Accessibility tree. */
+    fun consumeApprovalAfterRevalidation(
+        ticketId: String,
+        currentAction: AgentAction,
+        currentPackage: String,
+        currentScreenDescription: String,
+        currentTargetLabel: String? = null,
+    ): ActionApprovalGate.Decision {
+        val descriptor = try {
+            ActionApprovalDescriptor.create(currentAction, currentPackage, currentScreenDescription, currentTargetLabel)
+        } catch (_: IllegalArgumentException) {
+            approvalCoordinator.cancel()
+            return ActionApprovalGate.Decision.ACTION_CHANGED
+        }
+        val decision = approvalCoordinator.approve(
+            ticketId, descriptor.action, descriptor.screen, SystemClock.elapsedRealtime()
+        )
+        if (decision != ActionApprovalGate.Decision.APPROVED) _pendingApproval.value = null
+        return decision
+    }
+
+    fun cancelPendingApproval() {
+        _pendingApproval.value = null
+        approvalAwaiter.cancel()
+        approvalCoordinator.cancel()
+    }
+
     fun reset() {
+        cancelPendingApproval()
         agentJob?.cancel()
         agentJob = null
         cancelTerminalReset()

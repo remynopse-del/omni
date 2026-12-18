@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omni.assistant.OmniApplication
 import com.omni.assistant.agent.AgentController
+import com.omni.assistant.ui.components.ActionApprovalDialog
 import com.omni.assistant.data.AgentStatus
 import com.omni.assistant.ui.MainActivity
 import com.omni.assistant.ui.components.OmniOrb
@@ -85,6 +86,7 @@ fun HomeScreen(
     val log by agentController.log.collectAsState()
     val think by agentController.currentThink.collectAsState()
     val speechLevel by agentController.speechLevel.collectAsState()
+    val pendingApproval by agentController.pendingApproval.collectAsState()
     val context = LocalContext.current
     val activity = context as? MainActivity
     val app = context.applicationContext as OmniApplication
@@ -167,6 +169,13 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+        if (pendingApproval != null) {
+            ActionApprovalDialog(
+                prompt = pendingApproval!!,
+                onApprove = { ticketId -> agentController.respondToApproval(ticketId, approved = true) },
+                onCancel = { ticketId -> agentController.respondToApproval(ticketId, approved = false) },
+            )
         }
     }
 }
