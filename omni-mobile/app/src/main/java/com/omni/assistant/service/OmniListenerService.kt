@@ -372,13 +372,20 @@ class OmniListenerService : Service() {
                 wakeWord = cachedWakeWord,
                 onWakeWordDetected = {
                     scope.launch {
-                        if (mode == ListenMode.WAKE_WORD && isListeningForWakeWord) {
+                        if (requestId == deepgramRequestId &&
+                            mode == ListenMode.WAKE_WORD &&
+                            isListeningForWakeWord
+                        ) {
                             onWakeWordDetected()
                         }
                     }
                 },
                 onStopWordDetected = {
                     scope.launch {
+                        if (requestId != deepgramRequestId ||
+                            mode != ListenMode.COMMAND ||
+                            !isListeningForCommand
+                        ) return@launch
                         Log.d(TAG, "Stop word detected — resetting agent")
                         cancelReturnToWake()
                         activeCommandId += 1
@@ -389,6 +396,7 @@ class OmniListenerService : Service() {
                 },
                 onPartialResult = { partial ->
                     scope.launch {
+                        if (requestId != deepgramRequestId) return@launch
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             agentController.onTranscriptionUpdated(partial)
                             updateNotification("Listening...")
@@ -398,6 +406,7 @@ class OmniListenerService : Service() {
                 onFinalResult = { final ->
                     Log.d(TAG, "Deepgram final received (${final.length} chars)")
                     scope.launch {
+                        if (requestId != deepgramRequestId) return@launch
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             agentController.onTranscriptionUpdated(final)
                         }
@@ -405,6 +414,7 @@ class OmniListenerService : Service() {
                 },
                 onCommandComplete = { deepgramText ->
                     scope.launch {
+                        if (requestId != deepgramRequestId) return@launch
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             // Grab buffered audio and send to Whisper for better accuracy
                             val audio = deepgramClient?.getCommandAudio()
@@ -413,6 +423,7 @@ class OmniListenerService : Service() {
                                 agentController.onTranscriptionUpdated("$deepgramText (refining...)")
                                 val whisperResult = WhisperClient(application as OmniApplication)
                                     .transcribe(audio, cachedSpeechLanguage)
+                                if (requestId != deepgramRequestId || !isListeningForCommand) return@launch
                                 if (whisperResult != null && whisperResult.text.isNotBlank()) {
                                     Log.d(TAG, "Whisper refinement received (${whisperResult.text.length} chars)")
                                     val text = whisperResult.text.lowercase()
@@ -429,19 +440,24 @@ class OmniListenerService : Service() {
                 },
                 onNoCommand = {
                     scope.launch {
-                        if (mode == ListenMode.COMMAND && isListeningForCommand) handleNoCommand()
+                        if (requestId == deepgramRequestId &&
+                            mode == ListenMode.COMMAND &&
+                            isListeningForCommand
+                        ) handleNoCommand()
                     }
                 },
                 onAudioLevel = { level ->
                     scope.launch {
+                        if (requestId != deepgramRequestId) return@launch
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             agentController.onSpeechLevelChanged(level)
                         }
                     }
                 },
-                onError = { error ->
-                    Log.e(TAG, "Deepgram audio stream failed")
+                onError = { _ ->
                     scope.launch {
+                        if (requestId != deepgramRequestId) return@launch
+                        Log.e(TAG, "Deepgram audio stream failed")
                         deepgramClient?.stop()
                         deepgramClient = null
                         activeDeepgramMode = null
