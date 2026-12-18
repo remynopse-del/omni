@@ -23,6 +23,19 @@ class SensitiveInputPolicyTest {
     }
 
     @Test
+    fun detectsSensitiveLabelsAcrossLanguages() {
+        assertTrue(SensitiveInputPolicy.isSensitive("Senha"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Contraseña"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Mot de passe"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Passwort"))
+        assertTrue(SensitiveInputPolicy.isSensitive("パスワード"))
+        assertTrue(SensitiveInputPolicy.isSensitive("验证码"))
+        assertTrue(SensitiveInputPolicy.isSensitive("비밀번호"))
+        assertTrue(SensitiveInputPolicy.isSensitive("رمز التحقق"))
+        assertTrue(SensitiveInputPolicy.isSensitive("код подтверждения"))
+    }
+
+    @Test
     fun doesNotBlockOrdinaryTextFieldsOrIncidentalSubstrings() {
         assertFalse(SensitiveInputPolicy.isSensitive("Search"))
         assertFalse(SensitiveInputPolicy.isSensitive("Email address"))
