@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 
@@ -483,8 +484,9 @@ class OmniAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun dispatchGestureAndAwait(gesture: GestureDescription): Boolean =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
+        withTimeoutOrNull(GESTURE_CALLBACK_TIMEOUT_MS) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine { continuation ->
                 val accepted = try {
                     dispatchGesture(gesture, object : GestureResultCallback() {
                         override fun onCompleted(gestureDescription: GestureDescription) {
@@ -499,9 +501,10 @@ class OmniAccessibilityService : AccessibilityService() {
                     Log.w(TAG, "Gesture dispatch failed: ${error.message}")
                     false
                 }
-                if (!accepted && continuation.isActive) continuation.resume(false)
+                    if (!accepted && continuation.isActive) continuation.resume(false)
+                }
             }
-        }
+        } ?: false
 
     private suspend fun executeType(action: AgentAction.TypeText): Boolean {
         if (action.nodeId != null) {
@@ -693,8 +696,9 @@ class OmniAccessibilityService : AccessibilityService() {
     // ─── Screenshot Capture ───────────────────────────────────────────────
 
     private suspend fun captureScreenshotBitmap(): Bitmap? =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
+        withTimeoutOrNull(SCREENSHOT_CALLBACK_TIMEOUT_MS) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine { continuation ->
                 try {
                     takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
                         object : TakeScreenshotCallback {
@@ -730,8 +734,9 @@ class OmniAccessibilityService : AccessibilityService() {
                     Log.e(TAG, "takeScreenshot exception: ${e.message}")
                     if (continuation.isActive) continuation.resume(null)
                 }
+                }
             }
-        }
+        } ?: null
 
     suspend fun captureScreenBase64(): String? {
         if (suspended.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
@@ -955,6 +960,8 @@ class OmniAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "OmniAccessibility"
+        private const val GESTURE_CALLBACK_TIMEOUT_MS = 5_000L
+        private const val SCREENSHOT_CALLBACK_TIMEOUT_MS = 3_000L
         var instance: OmniAccessibilityService? = null
         val foregroundPackage = MutableStateFlow("")
         val suspended = MutableStateFlow(false)
