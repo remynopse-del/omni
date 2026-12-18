@@ -213,7 +213,9 @@ class AudioRecorder(
             isRecording = false
             releaseRecorder()
 
-            val audio = synchronized(audioBuffer) { audioBuffer.toByteArray() }
+            val audio = synchronized(audioBuffer) {
+                audioBuffer.toByteArray().also { audioBuffer.reset() }
+            }
             withContext(Dispatchers.Main) {
                 if (hasSpeech && audio.isNotEmpty()) {
                     onSilenceTimeout(audio)
@@ -253,7 +255,9 @@ class AudioRecorder(
         recordingJob?.cancel()
         recordingJob = null
         releaseRecorder()
-        return synchronized(audioBuffer) { audioBuffer.toByteArray() }
+        return synchronized(audioBuffer) {
+            audioBuffer.toByteArray().also { audioBuffer.reset() }
+        }
     }
 
     companion object {

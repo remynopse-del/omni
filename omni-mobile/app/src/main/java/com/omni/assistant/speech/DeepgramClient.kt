@@ -219,6 +219,13 @@ class DeepgramClient(
             pendingAudio.clear()
             pendingBytes = 0
         }
+        synchronized(commandAudioBuffer) {
+            commandAudioBuffer.reset()
+        }
+        commandTranscript.clear()
+        emptyCommandFinals = 0
+        emptyWakeFinals = 0
+        noCommandReported = false
     }
 
     // ─── Audio Capture ───────────────────────────────────────────────────────
