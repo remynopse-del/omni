@@ -132,7 +132,7 @@ class DeepgramClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.e(TAG, "WebSocket error: ${t.message}")
+            Log.e(TAG, "WebSocket transport failed (${t.javaClass.simpleName})")
                 wsOpen = false
                 isRecording = false
                 onError("Connection failed: ${t.message}")
@@ -404,7 +404,7 @@ class DeepgramClient(
                 onError("Microphone permission not granted")
                 return null
             } catch (e: Exception) {
-                Log.w(TAG, "Audio source=$source failed: ${e.message}")
+            Log.w(TAG, "Audio source $source failed (${e.javaClass.simpleName})")
                 continue
             }
             if (rec.state == AudioRecord.STATE_INITIALIZED) {
@@ -464,7 +464,7 @@ class DeepgramClient(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Unable to parse WebSocket message", e)
+            Log.w(TAG, "Unable to parse WebSocket message (${e.javaClass.simpleName})")
         }
     }
 
