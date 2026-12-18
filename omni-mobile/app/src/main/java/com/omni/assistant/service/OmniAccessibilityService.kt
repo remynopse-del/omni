@@ -305,14 +305,14 @@ class OmniAccessibilityService : AccessibilityService() {
                             ?: current.contentDescription?.toString()?.takeIf { it.isNotBlank() }
                         if (label != null) labels.add(label)
                         val next = current.parent
-                        if (current !== node) current.recycle()
+                        if (current !== node && current !== root) current.recycle()
                         current = next
                         depth++
                     }
-                    current?.recycle()
+                    if (current !== root && current !== node) current?.recycle()
                     return labels.joinToString(" ")
                 } finally {
-                    node.recycle()
+                    if (node !== root) node.recycle()
                 }
             }
 
@@ -367,7 +367,7 @@ class OmniAccessibilityService : AccessibilityService() {
                             }
                         } else {
                             if (!node.isEnabled) {
-                                node.recycle()
+                                if (node !== root) node.recycle()
                                 return ActionResult(false, "Node '${action.nodeId}' exists but is disabled.")
                             }
                             if (node !== root) node.recycle()
@@ -385,7 +385,7 @@ class OmniAccessibilityService : AccessibilityService() {
                             if (node !== root) node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' ($label) is not editable. Look for an EditText or input field.")
                         }
-                        node.recycle()
+                        if (node !== root) node.recycle()
                     }
                 }
                 is AgentAction.Scroll -> {
@@ -395,7 +395,7 @@ class OmniAccessibilityService : AccessibilityService() {
                             return ActionResult(false, "Scroll target '${action.nodeId}' not found on screen.")
                         }
                         if (!node.isScrollable) {
-                            node.recycle()
+                            if (node !== root) node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' is not scrollable. Use swipe instead or find a scrollable container.")
                         }
                         if (node !== root) node.recycle()
