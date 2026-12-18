@@ -272,7 +272,7 @@ class OmniAccessibilityService : AccessibilityService() {
             if (ActionSafetyPolicy.requiresApproval(targetLabel)) {
                 return ActionResult(
                     false,
-                    "Blocked consequential action '$targetLabel'. Complete this action manually after reviewing its target and consequences."
+                    "Blocked a consequential control. Review its target and consequences, then complete it manually."
                 )
             }
         }
@@ -318,14 +318,13 @@ class OmniAccessibilityService : AccessibilityService() {
             }
             is AgentAction.OpenApp -> {
                 val ok = openApp(action.packageName, action.name)
-                val label = action.name ?: action.packageName
-                if (ok) ActionResult(true, "Opened app: $label")
-                else ActionResult(false, "Failed to open '$label' — app not found or not installed")
+                if (ok) ActionResult(true, "Opened the requested app")
+                else ActionResult(false, "Could not open the requested app; it may not be installed")
             }
             is AgentAction.OpenUrl -> {
                 val ok = openUrl(action.url)
-                if (ok) ActionResult(true, "Opened URL: ${action.url.take(60)}")
-                else ActionResult(false, "Failed to open URL: ${action.url.take(60)}")
+                if (ok) ActionResult(true, "Opened the requested URL")
+                else ActionResult(false, "Could not open the requested URL")
             }
             is AgentAction.Wait -> {
                 if (action.ms !in 0L..10_000L) {
