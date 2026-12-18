@@ -92,30 +92,41 @@ class OmniListenerService : Service() {
         }
 
         scope.launch {
-            reloadSettings()
-            when (action) {
-                ACTION_START_COMMAND_LISTENING -> {
-                    Log.d(TAG, "Manual command listening requested")
-                    cancelReturnToWake()
-                    startedFromWakeWord = false
-                    agentController.onWakeWordDetected()
-                    startCommandListening()
+            try {
+                reloadSettings()
+                when (action) {
+                    ACTION_START_COMMAND_LISTENING -> {
+                        Log.d(TAG, "Manual command listening requested")
+                        cancelReturnToWake()
+                        startedFromWakeWord = false
+                        agentController.onWakeWordDetected()
+                        startCommandListening()
+                    }
+                    ACTION_START_WAKE_WORD -> {
+                        cancelReturnToWake()
+                        startedFromWakeWord = true
+                        startWakeWordListening()
+                    }
+                    ACTION_STOP_COMMAND -> {
+                        cancelReturnToWake()
+                        activeCommandId += 1
+                        isListeningForCommand = false
+                        commandRecorder?.stop()
+                        commandRecorder = null
+                        agentController.reset()
+                        if (wakeWordEnabled && useDeepgramForAll) {
+                            startWakeWordListening()
+                        } else {
+                            shutdown()
+                        }
+                    }
+                    else -> startWakeWordListening()
                 }
-                ACTION_START_WAKE_WORD -> {
-                    cancelReturnToWake()
-                    startedFromWakeWord = true
-                    startWakeWordListening()
-                }
-                ACTION_STOP_COMMAND -> {
-                    cancelReturnToWake()
-                    activeCommandId += 1
-                    isListeningForCommand = false
-                    commandRecorder?.stop()
-                    commandRecorder = null
-                    agentController.reset()
-                    startWakeWordListening()
-                }
-                else -> startWakeWordListening()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Listener startup failed (${error.javaClass.simpleName})")
+                shutdown()
             }
         }
         return START_NOT_STICKY
