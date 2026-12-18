@@ -2,7 +2,7 @@
 ## local.properties is git-ignored.
 
 ## Optional local backend override for debug builds.
-# With `adb reverse tcp:4000 tcp:4000`, use http://127.0.0.1:4000.
+# With `adb reverse tcp:4000 tcp:4000`, use http://localhost:4000.
 OMNI_DEBUG_BACKEND_URL=http://127.0.0.1:4000
 # OMNI_COMMUNITY_BACKEND_URL=https://your-self-hosted-backend.example
 
