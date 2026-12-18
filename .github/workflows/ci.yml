@@ -22,6 +22,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew lintCommunityDebug testCommunityDebugUnitTest assembleCommunityDebug
+      - name: Validate community release variant
+        env:
+          OMNI_COMMUNITY_BACKEND_URL: https://community-backend.example.invalid
+        run: ./gradlew lintCommunityRelease testCommunityReleaseUnitTest assembleCommunityRelease
 
   backend:
     runs-on: ubuntu-latest
