@@ -239,6 +239,11 @@ class DeepgramClient(
             onError("Failed to start microphone capture")
             return false
         }
+        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            releaseAudioRecord()
+            onError("Microphone did not enter recording state")
+            return false
+        }
         isRecording = true
 
         recordingJob = scope.launch {
@@ -448,11 +453,12 @@ class DeepgramClient(
                     Log.w(TAG, "Fallback audio source failed to start (${error.javaClass.simpleName})")
                     continue
                 }
-                if (!isRecording) {
+                if (!isRecording || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                     runCatching { rec.stop() }
                     runCatching { rec.release() }
                     audioRecord = null
-                    return null
+                    if (!isRecording) return null
+                    continue
                 }
                 Log.w(TAG, "Wake audio source was silent; switched to source=$source")
                 return index
