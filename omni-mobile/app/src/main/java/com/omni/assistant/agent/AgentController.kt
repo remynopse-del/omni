@@ -141,11 +141,11 @@ class AgentController private constructor(private val app: OmniApplication) {
         appPackage: String,
         screenDescription: String,
         targetLabel: String? = null,
-    ): Boolean {
-        if (OmniAccessibilityService.suspended.value || appPackage.isBlank() || screenDescription.isBlank()) return false
+    ): String? {
+        if (OmniAccessibilityService.suspended.value || appPackage.isBlank() || screenDescription.isBlank()) return null
         val descriptor = try {
             ActionApprovalDescriptor.create(action, appPackage, screenDescription, targetLabel)
-        } catch (_: IllegalArgumentException) { return false }
+        } catch (_: IllegalArgumentException) { return null }
         val prompt = try {
             approvalCoordinator.request(
                 actionDescriptor = descriptor.action,
@@ -161,8 +161,11 @@ class AgentController private constructor(private val app: OmniApplication) {
         } finally {
             _pendingApproval.value = null
         }
-        if (!approved) approvalCoordinator.cancel()
-        return approved
+        if (!approved) {
+            approvalCoordinator.cancel()
+            return null
+        }
+        return prompt.ticketId
     }
 
     /** UI response only. A true result must never directly execute an action. */
@@ -171,7 +174,9 @@ class AgentController private constructor(private val app: OmniApplication) {
         if (active.ticketId != ticketId) return false
         if (!approved) approvalCoordinator.cancel()
         _pendingApproval.value = null
-        return approvalAwaiter.resolve(ticketId, approved)
+        val resolved = approvalAwaiter.resolve(ticketId, approved)
+        if (!resolved) approvalCoordinator.cancel()
+        return resolved
     }
 
     /** Consume only after rebuilding descriptors from a freshly reacquired Accessibility tree. */
