@@ -553,49 +553,6 @@ class OmniAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun executeType(action: AgentAction.TypeText): Boolean {
-        // Focus the node first if nodeId provided
-        if (action.nodeId != null) {
-            val root = rootInActiveWindow
-            if (root != null) {
-                try {
-                    val node = findNodeById(root, action.nodeId)
-                    node?.let {
-                        it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        Thread.sleep(200)
-                        val args = Bundle()
-                        args.putString(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
-                        val result = it.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                        it.recycle()
-                        return result
-                    }
-                } finally {
-                    root.recycle()
-                }
-            }
-        }
-        // If x,y coordinates provided, tap there first to focus the field
-        if (action.x != null && action.y != null) {
-            performTapGesture(action.x.toFloat(), action.y.toFloat())
-            Thread.sleep(300)
-        }
-        // Type into currently focused node
-        val root = rootInActiveWindow ?: return false
-        try {
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            if (focused != null) {
-                val args = Bundle()
-                args.putString(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
-                val result = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                focused.recycle()
-                return result
-            }
-        } finally {
-            root.recycle()
-        }
-        return false
-    }
-
     private suspend fun executeSwipe(action: AgentAction.Swipe): Boolean {
         val display = resources.displayMetrics
         val width = display.widthPixels.toFloat()
