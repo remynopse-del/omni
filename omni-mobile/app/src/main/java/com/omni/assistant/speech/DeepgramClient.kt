@@ -249,6 +249,20 @@ class DeepgramClient(
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
                 when (audioReadDisposition(read)) {
                     AudioReadDisposition.RETRY -> {
+                        consecutiveEmptyReads++
+                        if (consecutiveEmptyReads >= MAX_EMPTY_READS) {
+                            Log.w(TAG, "AudioRecord returned no data repeatedly; trying fallback source")
+                            val nextIndex = reopenAudioSource(sources, selectedSourceIndex + 1, bufferSize)
+                            if (nextIndex != null) {
+                                selectedSourceIndex = nextIndex
+                                consecutiveEmptyReads = 0
+                                zeroPeakMs = 0L
+                                dcOffset = 0.0
+                                prevSample = 0
+                                continue
+                            }
+                            break
+                        }
                         delay(10)
                         continue
                     }
@@ -265,7 +279,7 @@ class DeepgramClient(
                         }
                         break
                     }
-                    AudioReadDisposition.DATA -> Unit
+                    AudioReadDisposition.DATA -> consecutiveEmptyReads = 0
                 }
                 if (read > 0) {
                     // Apply software gain — Samsung A54 mic is heavily attenuated
@@ -397,7 +411,7 @@ class DeepgramClient(
                     audioRecord = null
                     isRecording = false
                     onError("Microphone permission not granted")
-                    return sources.lastIndex
+                    return null
                 }
                 Log.w(TAG, "Wake audio source was silent; switched to source=$source")
                 return index
@@ -690,6 +704,7 @@ class DeepgramClient(
         private const val PRE_EMPHASIS = 0.97  // y[n] = x[n] - 0.97*x[n-1]
         private const val PENDING_MAX_BYTES = 96000  // ~3s of buffered audio while WS handshakes
         private const val DEAD_STREAM_PEAK_THRESHOLD = 8
+        private const val MAX_EMPTY_READS = 100
         private const val SILENT_SOURCE_FALLBACK_MS = 4_000L
         private val WAKE_WORD_ALIASES = setOf("omni")
         private const val WAKE_WINDOW_SCORE_THRESHOLD = 0.92
