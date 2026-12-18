@@ -113,6 +113,7 @@ class AgentController private constructor(private val app: OmniApplication) {
     }
 
     fun onCommandReceived(command: String, candidates: List<String> = listOf(command)) {
+        cancelPendingApproval()
         cancelTerminalReset()
         addLog("User: $command")
         _currentThink.value = command
@@ -154,7 +155,7 @@ class AgentController private constructor(private val app: OmniApplication) {
             ) { ticketId, expiry ->
                 ActionApprovalPrompt.create(ticketId, appPackage, action, targetLabel, expiry)
             }
-        } catch (_: Exception) { return false }
+        } catch (_: Exception) { return null }
         _pendingApproval.value = prompt
         val approved = try {
             approvalAwaiter.awaitDecision(prompt) { SystemClock.elapsedRealtime() }
