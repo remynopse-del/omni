@@ -410,6 +410,7 @@ class OmniAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun executeTap(action: AgentAction.Tap): Boolean {
+        var fallbackPoint: Pair<Float, Float>? = null
         if (action.nodeId != null) {
             val root = rootInActiveWindow
             if (root != null) {
@@ -420,22 +421,23 @@ class OmniAccessibilityService : AccessibilityService() {
                         val target = clickable ?: node
                         val clickResult = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         if (clickResult) {
-                            if (clickable != null && clickable != node) clickable.recycle()
-                            node.recycle()
+                            if (clickable != null && clickable !== node) clickable.recycle()
+                            if (node !== root) node.recycle()
                             return true
                         }
                         val bounds = android.graphics.Rect()
                         target.getBoundsInScreen(bounds)
-                        if (clickable != null && clickable != node) clickable.recycle()
-                        node.recycle()
+                        if (clickable != null && clickable !== node) clickable.recycle()
+                        if (node !== root) node.recycle()
                         if (bounds.width() > 0 && bounds.height() > 0) {
-                            return performTapGesture(bounds.exactCenterX(), bounds.exactCenterY())
+                            fallbackPoint = bounds.exactCenterX() to bounds.exactCenterY()
                         }
                     }
                 } finally {
                     root.recycle()
                 }
             }
+            fallbackPoint?.let { (x, y) -> return performTapGesture(x, y) }
             parseBoundsId(action.nodeId)?.let { (left, top, right, bottom) ->
                 Log.d(TAG, "tap: node '${action.nodeId}' not found, tapping bounds center")
                 return performTapGesture((left + right) / 2f, (top + bottom) / 2f)
@@ -510,19 +512,21 @@ class OmniAccessibilityService : AccessibilityService() {
                 return false
             }
 
-            val isEditable = try {
-                initialNode.isEnabled && initialNode.isEditable
+            val isEditable: Boolean
+            val focusAccepted: Boolean
+            try {
+                isEditable = initialNode.isEnabled && initialNode.isEditable
+                focusAccepted = if (isEditable) {
+                    initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } else {
+                    false
+                }
             } finally {
                 if (initialNode !== initialRoot) initialNode.recycle()
+                initialRoot.recycle()
             }
-            val focused = if (isEditable) {
-                initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            } else {
-                false
-            }
-            initialRoot.recycle()
             if (!isEditable) return false
-            if (focused) delay(200)
+            if (focusAccepted) delay(200)
 
             // Reacquire the node after focus changes; never type through a stale node handle.
             val freshRoot = rootInActiveWindow ?: return false
