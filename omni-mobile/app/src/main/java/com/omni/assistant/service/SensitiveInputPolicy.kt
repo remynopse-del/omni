@@ -90,7 +90,7 @@ internal object SensitiveInputPolicy {
 
     fun isSensitive(value: String): Boolean {
         val normalized = value.lowercase()
-            .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
         if (normalized.isBlank()) return false
         val words = normalized.split(Regex("\\s+")).toSet()
