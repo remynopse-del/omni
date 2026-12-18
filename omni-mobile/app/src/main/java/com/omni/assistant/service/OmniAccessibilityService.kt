@@ -22,7 +22,11 @@ import com.omni.assistant.data.AgentAction
 import com.omni.assistant.data.Rect
 import com.omni.assistant.data.ScreenElement
 import com.omni.assistant.util.SensitiveAppGuard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -33,6 +37,13 @@ data class AnnotatedScreen(
 )
 
 class OmniAccessibilityService : AccessibilityService() {
+
+    // Screenshot callbacks must not be queued behind a main-thread caller that is
+    // synchronously waiting for them. A dedicated executor also keeps bitmap copies
+    // off the UI thread.
+    private val screenshotExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "OmniScreenshotCallback").apply { isDaemon = true }
+    }
 
     override fun onServiceConnected() {
         instance = this
@@ -66,8 +77,9 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        screenshotExecutor.shutdownNow()
+        if (instance === this) instance = null
         super.onDestroy()
-        instance = null
     }
 
     private fun disableForSensitiveApp(packageName: String) {
@@ -711,12 +723,12 @@ class OmniAccessibilityService : AccessibilityService() {
 
     // ─── Annotated Screenshot (Set-of-Marks) ──────────────────────────────
 
-    fun captureAnnotatedScreen(): AnnotatedScreen? {
+    suspend fun captureAnnotatedScreen(): AnnotatedScreen? {
         if (suspended.value) return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
 
         // Get interactive elements, deduplicate overlapping ones
-        val elements = getScreenElements()
+        val elements = withContext(Dispatchers.Main) { getScreenElements() }
         val raw = elements.filter { el ->
             val hasContent = !el.text.isNullOrBlank() || !el.contentDescription.isNullOrBlank()
             val isInteractive = el.isClickable || el.isEditable || el.isScrollable
@@ -748,42 +760,52 @@ class OmniAccessibilityService : AccessibilityService() {
         // Cap at 40 marks max to keep the legend readable
         val capped = interactive.take(40)
 
-        // Capture screenshot
-        var rawBitmap: Bitmap? = null
-        val latch = CountDownLatch(1)
-        try {
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        try {
-                            rawBitmap = Bitmap.wrapHardwareBuffer(
-                                screenshot.hardwareBuffer, screenshot.colorSpace
-                            )
-                            screenshot.hardwareBuffer.close()
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Screenshot decode failed: ${e.message}")
+        // Await the callback without blocking the main thread. The callback runs
+        // on a dedicated worker and copies the hardware buffer before closing it.
+        val scaledInput = suspendCancellableCoroutine<Bitmap?> { continuation ->
+            try {
+                takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val softwareBitmap = try {
+                                val hardwareBitmap = Bitmap.wrapHardwareBuffer(
+                                    screenshot.hardwareBuffer, screenshot.colorSpace
+                                ) ?: throw IllegalStateException("Unable to wrap screenshot buffer")
+                                try {
+                                    hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                        ?: throw IllegalStateException("Unable to copy screenshot bitmap")
+                                } finally {
+                                    hardwareBitmap.recycle()
+                                }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Screenshot decode failed: ${e.message}")
+                                null
+                            } finally {
+                                screenshot.hardwareBuffer.close()
+                            }
+
+                            if (continuation.isActive) {
+                                continuation.resume(softwareBitmap)
+                            } else {
+                                softwareBitmap?.recycle()
+                            }
                         }
-                        latch.countDown()
+
+                        override fun onFailure(errorCode: Int) {
+                            Log.w(TAG, "Screenshot failed: $errorCode")
+                            if (continuation.isActive) continuation.resume(null)
+                        }
                     }
-                    override fun onFailure(errorCode: Int) {
-                        Log.w(TAG, "Screenshot failed: $errorCode")
-                        latch.countDown()
-                    }
-                }
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "takeScreenshot exception: ${e.message}")
-            return null
-        }
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "takeScreenshot exception: ${e.message}")
+                if (continuation.isActive) continuation.resume(null)
+            }
+        } ?: return null
 
-        latch.await(3, TimeUnit.SECONDS)
-        val captured = rawBitmap ?: return null
-
-        // Convert to mutable software bitmap
-        val sw = captured.copy(Bitmap.Config.ARGB_8888, true)
-        captured.recycle()
-
-        // Scale down to 720px wide
+        // The callback already returned a mutable software bitmap.
+        val sw = scaledInput
+        // Scale down to 720px wide.
         val scale = 720f / sw.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
             val s = Bitmap.createScaledBitmap(sw, (sw.width * scale).toInt(), (sw.height * scale).toInt(), true)
