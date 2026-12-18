@@ -221,7 +221,7 @@ class OmniListenerService : Service() {
                                 .transcribe(audio, cachedSpeechLanguage)
                         }
                         if (result != null && result.text.isNotBlank()) {
-                            Log.d(TAG, "Whisper: \"${result.text}\" (lang=${result.language})")
+                            Log.d(TAG, "Whisper transcription received (${result.text.length} chars, lang=${result.language})")
                             val text = result.text.lowercase()
                             handleCommandResult(text, listOf(text))
                         } else {
@@ -351,12 +351,12 @@ class OmniListenerService : Service() {
                     scope.launch {
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             agentController.onTranscriptionUpdated(partial)
-                            updateNotification("Hearing: \"$partial\"")
+                            updateNotification("Listening...")
                         }
                     }
                 },
                 onFinalResult = { final ->
-                    Log.d(TAG, "Deepgram final: $final")
+                    Log.d(TAG, "Deepgram final received (${final.length} chars)")
                     scope.launch {
                         if (mode == ListenMode.COMMAND && isListeningForCommand) {
                             agentController.onTranscriptionUpdated(final)
@@ -369,12 +369,12 @@ class OmniListenerService : Service() {
                             // Grab buffered audio and send to Whisper for better accuracy
                             val audio = deepgramClient?.getCommandAudio()
                             if (audio != null && audio.size > 6400) { // >0.2s of audio
-                                Log.d(TAG, "Sending ${audio.size / 1024}KB to Whisper (Deepgram: \"$deepgramText\")")
+                                Log.d(TAG, "Sending ${audio.size / 1024}KB to Whisper for refinement")
                                 agentController.onTranscriptionUpdated("$deepgramText (refining...)")
                                 val whisperResult = WhisperClient(application as OmniApplication)
                                     .transcribe(audio, cachedSpeechLanguage)
                                 if (whisperResult != null && whisperResult.text.isNotBlank()) {
-                                    Log.d(TAG, "Whisper result: \"${whisperResult.text}\" (Deepgram was: \"$deepgramText\")")
+                                    Log.d(TAG, "Whisper refinement received (${whisperResult.text.length} chars)")
                                     val text = whisperResult.text.lowercase()
                                     handleCommandResult(text, listOf(text, deepgramText.lowercase()))
                                 } else {
@@ -509,7 +509,7 @@ class OmniListenerService : Service() {
         override fun onResults(results: Bundle?) {
             val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
             val text = candidates.firstOrNull()?.lowercase() ?: return
-            Log.d(TAG, "Recognizer results (wakeWord=$wakeWordMode): ${candidates.joinToString(" | ")}")
+            Log.d(TAG, "Recognizer results received (wakeWord=$wakeWordMode, candidates=${candidates.size})")
 
             if (wakeWordMode) {
                 handleWakeWordResult(text)
@@ -522,12 +522,12 @@ class OmniListenerService : Service() {
             val partial = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()?.lowercase() ?: return
-            Log.d(TAG, "Recognizer partial (wakeWord=$wakeWordMode): $partial")
+            Log.d(TAG, "Recognizer partial received (wakeWord=$wakeWordMode, chars=${partial.length})")
             if (wakeWordMode) {
                 if (isWakeWordMatch(partial)) speechRecognizer?.stopListening()
             } else {
                 agentController.onTranscriptionUpdated(partial)
-                updateNotification("Hearing: \"$partial\"")
+                            updateNotification("Listening...")
             }
         }
     }
@@ -537,10 +537,10 @@ class OmniListenerService : Service() {
     private fun handleWakeWordResult(text: String) {
         scope.launch {
             if (isWakeWordMatch(text)) {
-                Log.d(TAG, "Wake word detected from recognizer: $text")
+                Log.d(TAG, "Wake word detected from recognizer")
                 onWakeWordDetected()
             } else {
-                Log.d(TAG, "Wake word not matched: $text")
+                Log.d(TAG, "Wake word not matched")
                 delay(100)
                 startBuiltinRecognizer(wakeWordMode = true)
             }
@@ -567,7 +567,7 @@ class OmniListenerService : Service() {
 
         val corrected = speechCorrector.correct(text)
         val correctedCandidates = candidates.map { speechCorrector.correct(it) }
-        Log.d(TAG, "Command: $corrected (raw: $text)")
+        Log.d(TAG, "Command transcription ready (chars=${corrected.length})")
         isListeningForCommand = false
         onCommandReceived(corrected, correctedCandidates)
     }
@@ -607,7 +607,7 @@ class OmniListenerService : Service() {
     }
 
     private fun onCommandReceived(command: String, candidates: List<String> = listOf(command)) {
-        updateNotification("Processing: \"$command\"")
+        updateNotification("Processing your command...")
         val commandId = ++activeCommandId
         cancelReturnToWake()
         agentController.onCommandReceived(command, candidates)

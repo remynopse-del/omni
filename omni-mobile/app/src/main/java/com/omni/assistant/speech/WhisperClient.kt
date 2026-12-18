@@ -71,13 +71,13 @@ class WhisperClient(private val app: OmniApplication) {
             val response = client.newCall(request).execute()
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                Log.e(TAG, "Whisper failed (${response.code}): ${body.take(200)}")
+                Log.e(TAG, "Whisper failed (HTTP ${response.code})")
                 return@withContext null
             }
             val json = gson.fromJson(body, JsonObject::class.java)
             val text = json.get("text")?.asString?.trim().orEmpty()
             val lang = json.get("language")?.asString.orEmpty()
-            Log.d(TAG, "Whisper transcribed: \"$text\" (lang=$lang, audio=${pcmAudio.size / 1024}KB)")
+            Log.d(TAG, "Whisper transcription received (${text.length} chars, lang=$lang, audio=${pcmAudio.size / 1024}KB)")
             TranscriptionResult(text, lang)
         } catch (e: Exception) {
             Log.e(TAG, "Whisper error: ${e.message}")
