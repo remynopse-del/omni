@@ -23,13 +23,12 @@ import com.omni.assistant.data.Rect
 import com.omni.assistant.data.ScreenElement
 import com.omni.assistant.util.SensitiveAppGuard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 data class AnnotatedScreen(
     val screenshotBase64: String,
@@ -211,7 +210,7 @@ class OmniAccessibilityService : AccessibilityService() {
 
     // ─── Action Validation & Execution ────────────────────────────────────
 
-    fun executeAction(action: AgentAction): ActionResult {
+    suspend fun executeAction(action: AgentAction): ActionResult {
         if (suspended.value) return ActionResult(false, "Blocked: sensitive app in foreground")
 
         // Stop obvious commit controls before tapping them. This is a label-based
@@ -277,8 +276,12 @@ class OmniAccessibilityService : AccessibilityService() {
                 else ActionResult(false, "Failed to open URL: ${action.url.take(60)}")
             }
             is AgentAction.Wait -> {
-                Thread.sleep(action.ms)
-                ActionResult(true, "Waited ${action.ms}ms")
+                if (action.ms !in 0L..10_000L) {
+                    ActionResult(false, "Wait duration must be between 0 and 10000 milliseconds")
+                } else {
+                    delay(action.ms)
+                    ActionResult(true, "Waited ${action.ms}ms")
+                }
             }
             is AgentAction.Done -> ActionResult(true, "Done")
         }
@@ -302,14 +305,14 @@ class OmniAccessibilityService : AccessibilityService() {
                             ?: current.contentDescription?.toString()?.takeIf { it.isNotBlank() }
                         if (label != null) labels.add(label)
                         val next = current.parent
-                        if (current !== node) current.recycle()
+                        if (current !== node && current !== root) current.recycle()
                         current = next
                         depth++
                     }
-                    current?.recycle()
+                    if (current !== root && current !== node) current?.recycle()
                     return labels.joinToString(" ")
                 } finally {
-                    node.recycle()
+                    if (node !== root) node.recycle()
                 }
             }
 
@@ -364,10 +367,10 @@ class OmniAccessibilityService : AccessibilityService() {
                             }
                         } else {
                             if (!node.isEnabled) {
-                                node.recycle()
+                                if (node !== root) node.recycle()
                                 return ActionResult(false, "Node '${action.nodeId}' exists but is disabled.")
                             }
-                            node.recycle()
+                            if (node !== root) node.recycle()
                         }
                     }
                 }
@@ -379,10 +382,10 @@ class OmniAccessibilityService : AccessibilityService() {
                         }
                         if (!node.isEditable) {
                             val label = node.text?.toString()?.take(30) ?: node.className?.toString() ?: ""
-                            node.recycle()
+                            if (node !== root) node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' ($label) is not editable. Look for an EditText or input field.")
                         }
-                        node.recycle()
+                        if (node !== root) node.recycle()
                     }
                 }
                 is AgentAction.Scroll -> {
@@ -392,10 +395,10 @@ class OmniAccessibilityService : AccessibilityService() {
                             return ActionResult(false, "Scroll target '${action.nodeId}' not found on screen.")
                         }
                         if (!node.isScrollable) {
-                            node.recycle()
+                            if (node !== root) node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' is not scrollable. Use swipe instead or find a scrollable container.")
                         }
-                        node.recycle()
+                        if (node !== root) node.recycle()
                     }
                 }
                 else -> {}
@@ -406,7 +409,8 @@ class OmniAccessibilityService : AccessibilityService() {
         return null // validation passed
     }
 
-    private fun executeTap(action: AgentAction.Tap): Boolean {
+    private suspend fun executeTap(action: AgentAction.Tap): Boolean {
+        var fallbackPoint: Pair<Float, Float>? = null
         if (action.nodeId != null) {
             val root = rootInActiveWindow
             if (root != null) {
@@ -417,27 +421,26 @@ class OmniAccessibilityService : AccessibilityService() {
                         val target = clickable ?: node
                         val clickResult = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         if (clickResult) {
-                            if (clickable != null && clickable != node) clickable.recycle()
-                            node.recycle()
+                            if (clickable != null && clickable !== node && clickable !== root) clickable.recycle()
+                            if (node !== root) node.recycle()
                             return true
                         }
-                        // Node found but click didn't stick — tap its bounds center
-                        val b = android.graphics.Rect()
-                        target.getBoundsInScreen(b)
-                        if (clickable != null && clickable != node) clickable.recycle()
-                        node.recycle()
-                        if (b.width() > 0 && b.height() > 0) {
-                            return performTapGesture(b.exactCenterX(), b.exactCenterY())
+                        val bounds = android.graphics.Rect()
+                        target.getBoundsInScreen(bounds)
+                        if (clickable != null && clickable !== node && clickable !== root) clickable.recycle()
+                        if (node !== root) node.recycle()
+                        if (bounds.width() > 0 && bounds.height() > 0) {
+                            fallbackPoint = bounds.exactCenterX() to bounds.exactCenterY()
                         }
                     }
                 } finally {
                     root.recycle()
                 }
             }
-            // Node not found — try to parse bounds from our synthetic ID
-            parseBoundsId(action.nodeId)?.let { (l, t, r, b) ->
+            fallbackPoint?.let { (x, y) -> return performTapGesture(x, y) }
+            parseBoundsId(action.nodeId)?.let { (left, top, right, bottom) ->
                 Log.d(TAG, "tap: node '${action.nodeId}' not found, tapping bounds center")
-                return performTapGesture((l + r) / 2f, (t + b) / 2f)
+                return performTapGesture((left + right) / 2f, (top + bottom) / 2f)
             }
         }
         val x = action.x?.toFloat() ?: return false
@@ -471,81 +474,112 @@ class OmniAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun performTapGesture(x: Float, y: Float): Boolean {
+    private suspend fun performTapGesture(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
             .build()
-        var result = false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription) {
-                result = true
-                latch.countDown()
-            }
-            override fun onCancelled(gestureDescription: GestureDescription) {
-                latch.countDown()
-            }
-        }, null)
-        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        return result
+        return dispatchGestureAndAwait(gesture)
     }
 
-    private fun executeType(action: AgentAction.TypeText): Boolean {
-        // Focus the node first if nodeId provided
-        if (action.nodeId != null) {
-            val root = rootInActiveWindow
-            if (root != null) {
-                try {
-                    val node = findNodeById(root, action.nodeId)
-                    node?.let {
-                        it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        Thread.sleep(200)
-                        val args = Bundle()
-                        args.putString(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
-                        val result = it.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                        it.recycle()
-                        return result
-                    }
-                } finally {
-                    root.recycle()
+    private suspend fun dispatchGestureAndAwait(gesture: GestureDescription): Boolean =
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                val accepted = try {
+                    dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription) {
+                            if (continuation.isActive) continuation.resume(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription) {
+                            if (continuation.isActive) continuation.resume(false)
+                        }
+                    }, null)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Gesture dispatch failed: ${error.message}")
+                    false
                 }
+                if (!accepted && continuation.isActive) continuation.resume(false)
             }
         }
-        // If x,y coordinates provided, tap there first to focus the field
-        if (action.x != null && action.y != null) {
-            performTapGesture(action.x.toFloat(), action.y.toFloat())
-            Thread.sleep(300)
+
+    private suspend fun executeType(action: AgentAction.TypeText): Boolean {
+        if (action.nodeId != null) {
+            val initialRoot = rootInActiveWindow ?: return false
+            val initialNode = findNodeById(initialRoot, action.nodeId)
+            if (initialNode == null) {
+                initialRoot.recycle()
+                return false
+            }
+
+            val isEditable: Boolean
+            val focusAccepted: Boolean
+            try {
+                isEditable = initialNode.isEnabled && initialNode.isEditable
+                focusAccepted = if (isEditable) {
+                    initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } else {
+                    false
+                }
+            } finally {
+                if (initialNode !== initialRoot) initialNode.recycle()
+                initialRoot.recycle()
+            }
+            if (!isEditable) return false
+            if (focusAccepted) delay(200)
+
+            // Reacquire the node after focus changes; never type through a stale node handle.
+            val freshRoot = rootInActiveWindow ?: return false
+            try {
+                val freshNode = findNodeById(freshRoot, action.nodeId) ?: return false
+                try {
+                    if (!freshNode.isEnabled || !freshNode.isEditable) return false
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
+                    }
+                    return freshNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                } finally {
+                    if (freshNode !== freshRoot) freshNode.recycle()
+                }
+            } finally {
+                freshRoot.recycle()
+            }
         }
-        // Type into currently focused node
+
+        if (action.x != null && action.y != null) {
+            if (!performTapGesture(action.x.toFloat(), action.y.toFloat())) return false
+            delay(300)
+        }
+
         val root = rootInActiveWindow ?: return false
         try {
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            if (focused != null) {
-                val args = Bundle()
-                args.putString(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
-                val result = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            try {
+                if (!focused.isEnabled || !focused.isEditable) return false
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
+                }
+                return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } finally {
                 focused.recycle()
-                return result
             }
         } finally {
             root.recycle()
         }
-        return false
     }
 
-    private fun executeSwipe(action: AgentAction.Swipe): Boolean {
+    private suspend fun executeSwipe(action: AgentAction.Swipe): Boolean {
         val display = resources.displayMetrics
-        val w = display.widthPixels.toFloat()
-        val h = display.heightPixels.toFloat()
-        val cx = w / 2
-        val cy = h / 2
+        val width = display.widthPixels.toFloat()
+        val height = display.heightPixels.toFloat()
+        val centerX = width / 2
+        val centerY = height / 2
         val (startX, startY, endX, endY) = when (action.direction.lowercase()) {
-            "up" -> listOf(cx, cy + 400, cx, cy - 400)
-            "down" -> listOf(cx, cy - 400, cx, cy + 400)
-            "left" -> listOf(cx + 400, cy, cx - 400, cy)
-            "right" -> listOf(cx - 400, cy, cx + 400, cy)
-            else -> listOf(cx, cy + 400, cx, cy - 400)
+            "up" -> listOf(centerX, centerY + 400, centerX, centerY - 400)
+            "down" -> listOf(centerX, centerY - 400, centerX, centerY + 400)
+            "left" -> listOf(centerX + 400, centerY, centerX - 400, centerY)
+            "right" -> listOf(centerX - 400, centerY, centerX + 400, centerY)
+            else -> return false
         }
         val path = Path().apply {
             moveTo(startX, startY)
@@ -554,17 +588,10 @@ class OmniAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 300))
             .build()
-        var result = false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(g: GestureDescription) { result = true; latch.countDown() }
-            override fun onCancelled(g: GestureDescription) { latch.countDown() }
-        }, null)
-        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        return result
+        return dispatchGestureAndAwait(gesture)
     }
 
-    private fun executeScroll(action: AgentAction.Scroll): Boolean {
+    private suspend fun executeScroll(action: AgentAction.Scroll): Boolean {
         if (action.nodeId != null) {
             val root = rootInActiveWindow
             if (root != null) {
@@ -576,7 +603,7 @@ class OmniAccessibilityService : AccessibilityService() {
                         else
                             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                         val result = node.performAction(scrollAction)
-                        node.recycle()
+                        if (node !== root) node.recycle()
                         return result
                     }
                 } finally {
@@ -665,60 +692,67 @@ class OmniAccessibilityService : AccessibilityService() {
 
     // ─── Screenshot Capture ───────────────────────────────────────────────
 
-    fun captureScreenBase64(): String? {
-        if (suspended.value) return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+    private suspend fun captureScreenshotBitmap(): Bitmap? =
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                try {
+                    takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(screenshot: ScreenshotResult) {
+                                val softwareBitmap = try {
+                                    val hardwareBitmap = Bitmap.wrapHardwareBuffer(
+                                        screenshot.hardwareBuffer, screenshot.colorSpace
+                                    ) ?: throw IllegalStateException("Unable to wrap screenshot buffer")
+                                    try {
+                                        hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                            ?: throw IllegalStateException("Unable to copy screenshot bitmap")
+                                    } finally {
+                                        hardwareBitmap.recycle()
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Screenshot decode failed: ${e.message}")
+                                    null
+                                } finally {
+                                    screenshot.hardwareBuffer.close()
+                                }
 
-        var result: String? = null
-        val latch = CountDownLatch(1)
+                                if (continuation.isActive) continuation.resume(softwareBitmap)
+                                else softwareBitmap?.recycle()
+                            }
 
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor,
-            object : TakeScreenshotCallback {
-                override fun onSuccess(screenshot: ScreenshotResult) {
-                    try {
-                        val bitmap = Bitmap.wrapHardwareBuffer(
-                            screenshot.hardwareBuffer, screenshot.colorSpace
-                        ) ?: run {
-                            screenshot.hardwareBuffer.close()
-                            latch.countDown()
-                            return
+                            override fun onFailure(errorCode: Int) {
+                                Log.w(TAG, "Screenshot failed: $errorCode")
+                                if (continuation.isActive) continuation.resume(null)
+                            }
                         }
-                        // Scale down to reduce payload size — 720px wide is enough for the LLM
-                        val scale = 720f / bitmap.width.coerceAtLeast(1)
-                        val scaled = if (scale < 1f) {
-                            Bitmap.createScaledBitmap(
-                                bitmap,
-                                (bitmap.width * scale).toInt(),
-                                (bitmap.height * scale).toInt(),
-                                true
-                            )
-                        } else bitmap
-
-                        val stream = ByteArrayOutputStream()
-                        // Copy to software bitmap if needed (hardware bitmaps can't compress directly)
-                        val swBitmap = scaled.copy(Bitmap.Config.ARGB_8888, false)
-                        swBitmap.compress(Bitmap.CompressFormat.JPEG, 60, stream)
-                        result = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-
-                        if (swBitmap != scaled) swBitmap.recycle()
-                        if (scaled != bitmap) scaled.recycle()
-                        bitmap.recycle()
-                        screenshot.hardwareBuffer.close()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Screenshot encode failed: ${e.message}")
-                    }
-                    latch.countDown()
-                }
-
-                override fun onFailure(errorCode: Int) {
-                    Log.w(TAG, "Screenshot failed: errorCode=$errorCode")
-                    latch.countDown()
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "takeScreenshot exception: ${e.message}")
+                    if (continuation.isActive) continuation.resume(null)
                 }
             }
-        )
+        }
 
-        latch.await(3, TimeUnit.SECONDS)
-        return result
+    suspend fun captureScreenBase64(): String? {
+        if (suspended.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val bitmap = captureScreenshotBitmap() ?: return null
+        val scale = 720f / bitmap.width.coerceAtLeast(1)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+            ).also { bitmap.recycle() }
+        } else bitmap
+
+        return try {
+            val stream = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 60, stream)
+            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            scaled.recycle()
+        }
     }
 
     // ─── Annotated Screenshot (Set-of-Marks) ──────────────────────────────
@@ -760,59 +794,16 @@ class OmniAccessibilityService : AccessibilityService() {
         // Cap at 40 marks max to keep the legend readable
         val capped = interactive.take(40)
 
-        // Await the callback without blocking the main thread. The callback runs
-        // on a dedicated worker and copies the hardware buffer before closing it.
-        val scaledInput = withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine<Bitmap?> { continuation ->
-            try {
-                takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(screenshot: ScreenshotResult) {
-                            val softwareBitmap = try {
-                                val hardwareBitmap = Bitmap.wrapHardwareBuffer(
-                                    screenshot.hardwareBuffer, screenshot.colorSpace
-                                ) ?: throw IllegalStateException("Unable to wrap screenshot buffer")
-                                try {
-                                    hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
-                                        ?: throw IllegalStateException("Unable to copy screenshot bitmap")
-                                } finally {
-                                    hardwareBitmap.recycle()
-                                }
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Screenshot decode failed: ${e.message}")
-                                null
-                            } finally {
-                                screenshot.hardwareBuffer.close()
-                            }
-
-                            if (continuation.isActive) {
-                                continuation.resume(softwareBitmap)
-                            } else {
-                                softwareBitmap?.recycle()
-                            }
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            Log.w(TAG, "Screenshot failed: $errorCode")
-                            if (continuation.isActive) continuation.resume(null)
-                        }
-                    }
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "takeScreenshot exception: ${e.message}")
-                if (continuation.isActive) continuation.resume(null)
-            }
-            }
-        } ?: return null
-
-        // The callback already returned a mutable software bitmap.
-        val sw = scaledInput
-        // Scale down to 720px wide.
+        // Await capture asynchronously; no main-thread latch or blocking wait.
+        val sw = captureScreenshotBitmap() ?: return null
         val scale = 720f / sw.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
-            val s = Bitmap.createScaledBitmap(sw, (sw.width * scale).toInt(), (sw.height * scale).toInt(), true)
-            sw.recycle()
-            s
+            Bitmap.createScaledBitmap(
+                sw,
+                (sw.width * scale).toInt().coerceAtLeast(1),
+                (sw.height * scale).toInt().coerceAtLeast(1),
+                true,
+            ).also { sw.recycle() }
         } else sw
 
         // Draw numbered marks
