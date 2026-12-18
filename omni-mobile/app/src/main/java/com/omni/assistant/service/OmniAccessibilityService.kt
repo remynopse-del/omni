@@ -735,7 +735,12 @@ class OmniAccessibilityService : AccessibilityService() {
 
     suspend fun captureScreenBase64(): String? {
         if (suspended.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val packageBeforeCapture = foregroundPackage.value
         val bitmap = captureScreenshotBitmap() ?: return null
+        if (suspended.value || foregroundPackage.value != packageBeforeCapture) {
+            bitmap.recycle()
+            return null
+        }
         val scale = 720f / bitmap.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
@@ -758,11 +763,12 @@ class OmniAccessibilityService : AccessibilityService() {
     // ─── Annotated Screenshot (Set-of-Marks) ──────────────────────────────
 
     suspend fun captureAnnotatedScreen(): AnnotatedScreen? {
-        if (suspended.value) return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        if (suspended.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val packageBeforeCapture = foregroundPackage.value
 
-        // Get interactive elements, deduplicate overlapping ones
+        // Get interactive elements, deduplicate overlapping ones.
         val elements = withContext(Dispatchers.Main) { getScreenElements() }
+        if (suspended.value || foregroundPackage.value != packageBeforeCapture) return null
         val raw = elements.filter { el ->
             val hasContent = !el.text.isNullOrBlank() || !el.contentDescription.isNullOrBlank()
             val isInteractive = el.isClickable || el.isEditable || el.isScrollable
@@ -796,6 +802,21 @@ class OmniAccessibilityService : AccessibilityService() {
 
         // Await capture asynchronously; no main-thread latch or blocking wait.
         val sw = captureScreenshotBitmap() ?: return null
+        // The foreground app or its Accessibility tree may change while Android
+        // captures the image. Discard mismatched frames rather than pairing old
+        // coordinates with a new screenshot or forwarding protected-app pixels.
+        if (suspended.value || foregroundPackage.value != packageBeforeCapture) {
+            sw.recycle()
+            return null
+        }
+        val latestElements = withContext(Dispatchers.Main) { getScreenElements() }
+        if (suspended.value ||
+            foregroundPackage.value != packageBeforeCapture ||
+            latestElements != elements
+        ) {
+            sw.recycle()
+            return null
+        }
         val scale = 720f / sw.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
