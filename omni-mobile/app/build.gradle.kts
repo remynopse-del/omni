@@ -43,8 +43,10 @@ android {
     // localhost HTTP default, which the release network policy correctly blocks.
     val communityReleaseRequested = gradle.startParameter.taskNames.any { taskName ->
         taskName.contains("CommunityRelease", ignoreCase = true) ||
-            taskName.equals("assembleRelease", ignoreCase = true) ||
-            taskName.equals("bundleRelease", ignoreCase = true)
+            taskName.endsWith("assembleRelease", ignoreCase = true) ||
+            taskName.endsWith("bundleRelease", ignoreCase = true) ||
+            taskName.endsWith("assemble", ignoreCase = true) ||
+            taskName.endsWith("build", ignoreCase = true)
     }
     if (communityReleaseRequested && !communityBackendUrl.startsWith("https://", ignoreCase = true)) {
         throw GradleException(
