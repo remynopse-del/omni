@@ -23,6 +23,17 @@ class SensitiveInputPolicyTest {
     }
 
     @Test
+    fun blocksApiCredentialsAndWalletRecoverySecrets() {
+        assertTrue(SensitiveInputPolicy.isSensitive("API key"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Access token"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Client secret"))
+        assertTrue(SensitiveInputPolicy.isSensitive("2FA code"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Seed phrase"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Wallet recovery phrase"))
+        assertTrue(SensitiveInputPolicy.isSensitive("Mnemonic"))
+    }
+
+    @Test
     fun detectsSensitiveLabelsAcrossLanguages() {
         assertTrue(SensitiveInputPolicy.isSensitive("Senha"))
         assertTrue(SensitiveInputPolicy.isSensitive("Contraseña"))
