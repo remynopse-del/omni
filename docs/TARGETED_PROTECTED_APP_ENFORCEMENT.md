@@ -17,4 +17,4 @@ An unlabeled icon may still launch a protected app if its label cannot be resolv
 - Run Android lint, unit tests and APK builds.
 - Verify a launcher containing bank icons no longer disables the service.
 - Verify agent taps/OpenApp cannot intentionally launch labeled/known protected apps.
-- Verify manually opening a protected app still suspends the service and returning to a safe app restores it.
+- Verify manually opening a protected app self-disables the service; after leaving the protected app, manually re-enable Accessibility and confirm it reconnects on the safe screen.
