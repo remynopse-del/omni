@@ -22,6 +22,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
         val KEY_WAKE_WORD = stringPreferencesKey("wake_word")
         val KEY_TTS_ENABLED = booleanPreferencesKey("tts_enabled")
+        val KEY_MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
         val KEY_MAX_STEPS = intPreferencesKey("max_steps")
         val KEY_SPEECH_LANGUAGE = stringPreferencesKey("speech_language")
         val KEY_SPEECH_PROVIDER = stringPreferencesKey("speech_provider")
@@ -140,6 +141,7 @@ Don't be robotic ("Task completed successfully.") or overly formal. Keep it shor
     val wakeWordEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_WAKE_WORD_ENABLED] ?: true }
     val wakeWord: Flow<String> = context.dataStore.data.map { it[KEY_WAKE_WORD] ?: "Hey Omni" }
     val ttsEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_TTS_ENABLED] ?: true }
+    val memoryEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_MEMORY_ENABLED] ?: false }
     val maxSteps: Flow<Int> = context.dataStore.data.map { it[KEY_MAX_STEPS] ?: 30 }
     val speechLanguage: Flow<String> = context.dataStore.data.map { it[KEY_SPEECH_LANGUAGE] ?: "" }
     val speechProvider: Flow<String> = context.dataStore.data.map { it[KEY_SPEECH_PROVIDER] ?: "deepgram" }
@@ -164,6 +166,7 @@ Don't be robotic ("Task completed successfully.") or overly formal. Keep it shor
     suspend fun setWakeWordEnabled(value: Boolean) = context.dataStore.edit { it[KEY_WAKE_WORD_ENABLED] = value }
     suspend fun setWakeWord(value: String) = context.dataStore.edit { it[KEY_WAKE_WORD] = value }
     suspend fun setTtsEnabled(value: Boolean) = context.dataStore.edit { it[KEY_TTS_ENABLED] = value }
+    suspend fun setMemoryEnabled(value: Boolean) = context.dataStore.edit { it[KEY_MEMORY_ENABLED] = value }
     suspend fun setMaxSteps(value: Int) = context.dataStore.edit { it[KEY_MAX_STEPS] = value }
     suspend fun setSpeechLanguage(value: String) = context.dataStore.edit { it[KEY_SPEECH_LANGUAGE] = value }
     suspend fun setSpeechProvider(value: String) = context.dataStore.edit { it[KEY_SPEECH_PROVIDER] = value }

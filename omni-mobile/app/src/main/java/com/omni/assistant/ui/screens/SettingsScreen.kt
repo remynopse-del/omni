@@ -88,6 +88,7 @@ fun SettingsScreen(
     var wakeWordEnabled by remember { mutableStateOf(true) }
     var wakeWord by remember { mutableStateOf("Hey Omni") }
     var ttsEnabled by remember { mutableStateOf(true) }
+    var memoryEnabled by remember { mutableStateOf(false) }
     var maxSteps by remember { mutableIntStateOf(30) }
     var speechLanguage by remember { mutableStateOf("") }
     var languageSheetOpen by remember { mutableStateOf(false) }
@@ -102,6 +103,7 @@ fun SettingsScreen(
         wakeWordEnabled = repo.wakeWordEnabled.first()
         wakeWord = repo.wakeWord.first()
         ttsEnabled = repo.ttsEnabled.first()
+        memoryEnabled = repo.memoryEnabled.first()
         maxSteps = repo.maxSteps.first()
         speechLanguage = repo.speechLanguage.first()
     }
@@ -233,6 +235,16 @@ fun SettingsScreen(
                     },
                 )
                 Divider()
+                ToggleRow(
+                    title = "Task memory",
+                    subtitle = "Search and save task summaries; off by default",
+                    checked = memoryEnabled,
+                    onChange = {
+                        memoryEnabled = it
+                        scope.launch { repo.setMemoryEnabled(it) }
+                    },
+                )
+                Divider()
                 ValueRow(
                     title = "Max agent steps",
                     value = maxSteps,
@@ -331,7 +343,7 @@ private fun PrivacyDialog(onDismiss: () -> Unit) {
         },
         text = {
             Text(
-                "Omni sends screen context and your command to the Omni backend only when you ask it to act. Provider API keys stay on the backend. Voice sessions use short-lived backend-issued speech tokens.",
+                "Omni sends screen context and your command to the backend when you ask it to act. Task memory is off by default. When enabled, your task goal is sent to search past tasks; action summaries are saved only after you approve the review card. Typed text and full URLs are redacted. Turning memory off stops future searches and saves but does not delete memories already stored on your backend. Provider API keys stay on the backend. Voice sessions use short-lived backend-issued speech tokens.",
                 color = SettingsMuted,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,

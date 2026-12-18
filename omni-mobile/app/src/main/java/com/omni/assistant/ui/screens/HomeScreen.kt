@@ -841,6 +841,7 @@ private fun DoneLayout(
 
         if (pendingMemory != null) {
             MemoryConfirmCard(
+                memory = pendingMemory!!,
                 onConfirm = { agentController.confirmMemory(true) },
                 onDismiss = { agentController.confirmMemory(false) },
                 onClose = { agentController.dismissMemory() },
@@ -851,6 +852,7 @@ private fun DoneLayout(
 
 @Composable
 private fun MemoryConfirmCard(
+    memory: AgentController.PendingMemory,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onClose: () -> Unit,
@@ -924,6 +926,30 @@ private fun MemoryConfirmCard(
                     )
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+            Text("Task", color = OmniColors.InkMute, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                memory.goal,
+                color = OmniColors.Ink,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 3,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("App: ${memory.appContext}", color = OmniColors.InkMute, fontSize = 12.sp, maxLines = 1)
+            val actionNames = memory.actions.mapNotNull { it["action"] as? String }.distinct()
+            Text(
+                "Stored action types: ${actionNames.joinToString(", ")} · ${memory.steps} steps",
+                color = OmniColors.InkMute,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+            Text(
+                "Typed text and full URLs are not included.",
+                color = OmniColors.InkMute,
+                fontSize = 11.sp,
+            )
 
             Spacer(Modifier.height(18.dp))
 
