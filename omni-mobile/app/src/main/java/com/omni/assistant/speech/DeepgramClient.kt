@@ -126,7 +126,7 @@ class DeepgramClient(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (!text.contains("\"transcript\":\"\"")) {
-                    Log.d(TAG, "WS message: ${text.take(200)}")
+                    Log.d(TAG, "WebSocket message received (${text.length} chars)")
                 }
                 handleMessage(text)
             }
@@ -426,7 +426,7 @@ class DeepgramClient(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Parse error: ${text.take(200)}", e)
+            Log.w(TAG, "Unable to parse WebSocket message", e)
         }
     }
 
@@ -464,14 +464,14 @@ class DeepgramClient(
         emptyWakeFinals = 0
         onPartialResult(transcript)
         if (isStopWordMatch(transcript)) {
-            Log.d(TAG, "Stop word detected: \"$transcript\"")
+            Log.d(TAG, "Stop word detected")
             onStopWordDetected()
             return
         }
         val match = wakeWordMatch(transcript)
         if (!wakeDetected && match != null) {
             wakeDetected = true
-            Log.d(TAG, "Wake word detected ($match): \"$transcript\"")
+            Log.d(TAG, "Wake word detected (match=$match)")
             onWakeWordDetected()
         }
     }
@@ -594,7 +594,7 @@ class DeepgramClient(
         }
 
         if (isFinal || speechFinal) {
-            Log.d(TAG, "Command final: $cleaned")
+            Log.d(TAG, "Command final received (${cleaned.length} chars)")
             commandTranscript.append(cleaned).append(" ")
             onFinalResult(cleaned)
             scheduleCommandFinalize()
@@ -625,7 +625,7 @@ class DeepgramClient(
         val full = commandTranscript.toString().trim()
         commandTranscript.clear()
         if (full.isNotBlank()) {
-            Log.d(TAG, "Command complete: $full")
+            Log.d(TAG, "Command complete (${full.length} chars)")
             onCommandComplete(full)
         } else {
             reportNoCommandIfReady()
