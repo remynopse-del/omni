@@ -38,7 +38,7 @@ class ActionApprovalCoordinator(
             require(prompt.expiresAtElapsedRealtime == ticket.expiresAtMillis) { "Prompt expiry does not match issued ticket" }
             _pendingPrompt.value = prompt
             prompt
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             gate.cancel()
             _pendingPrompt.value = null
             throw error
