@@ -9,6 +9,7 @@ OmniListenerService returned START_STICKY and called startForeground()/acquired 
 - Return START_NOT_STICKY and reject null-intent system restarts.
 - Handle ACTION_STOP before microphone permission/foreground startup.
 - Stop the service after command capture when wake-word mode is disabled or unavailable.
+- Include the selected speech provider in wake-word service synchronization and avoid starting the microphone FGS unless Deepgram is selected.
 - Catch settings/startup failures and shut down instead of leaving an idle foreground service and wake lock running.
 
 ## Trade-off
