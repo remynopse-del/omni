@@ -29,7 +29,11 @@ class ActionApprovalAwaiter {
         }
 
         try {
-            val remaining = (prompt.expiresAtElapsedRealtime - nowElapsedRealtime()).coerceAtLeast(0L)
+            val remaining = try {
+                Math.subtractExact(prompt.expiresAtElapsedRealtime, nowElapsedRealtime()).coerceAtLeast(0L)
+            } catch (_: ArithmeticException) {
+                0L
+            }
             if (remaining == 0L) return false
             return withTimeoutOrNull(remaining) { request.result.await() } ?: false
         } finally {
