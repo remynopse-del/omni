@@ -184,24 +184,13 @@ class AgentController private constructor(private val app: OmniApplication) {
                 addLog("Resumed")
             }
 
-            // ── Auto-recovery: force actions when stuck ──
-            if (consecutiveUnchanged >= 5) {
-                addLog("Auto-recovery: pressing HOME after $consecutiveUnchanged stuck steps")
-                withContext(Dispatchers.Main) { service.executeAction(AgentAction.PressHome) }
-                history.add(mapOf("role" to "user", "content" to "System auto-recovery: pressed HOME because screen was unchanged for $consecutiveUnchanged steps."))
-                recentActions.add("press_home")
-                consecutiveUnchanged = 0
-                delay(1000)
-                continue
-            }
-            if (consecutiveUnchanged >= 3) {
-                addLog("Auto-recovery: pressing BACK after $consecutiveUnchanged stuck steps")
-                withContext(Dispatchers.Main) { service.executeAction(AgentAction.PressBack) }
-                history.add(mapOf("role" to "user", "content" to "System auto-recovery: pressed BACK because screen was unchanged for $consecutiveUnchanged steps."))
-                recentActions.add("press_back")
-                consecutiveUnchanged = 0
-                delay(500)
-                continue
+            // Safe stop instead of issuing unrequested BACK/HOME actions.
+            if (AgentStopPolicy.shouldStopForUnchangedScreen(consecutiveUnchanged)) {
+                val reason = "I paused because the screen did not change after repeated observations. No automatic Back or Home action was taken. Please review the phone and start a new command."
+                addLog(reason)
+                fail(reason)
+                speak(reason)
+                return
             }
 
             // Capture annotated screenshot (Set-of-Marks) + legend
@@ -264,14 +253,12 @@ class AgentController private constructor(private val app: OmniApplication) {
 
             // ── Action deduplication ──
             val actionKey = actionSignature(response.action)
-            if (recentActions.count { it == actionKey } >= 2) {
-                addLog("BLOCKED duplicate action: $actionKey — forcing press_back")
-                withContext(Dispatchers.Main) { service.executeAction(AgentAction.PressBack) }
-                history.add(mapOf("role" to "user", "content" to
-                    "System blocked your action '$actionKey' because you already tried it twice. Pressed BACK instead. Try something completely different."))
-                recentActions.add("BLOCKED:$actionKey")
-                delay(500)
-                continue
+            if (AgentStopPolicy.shouldStopForRepeatedAction(recentActions.count { it == actionKey })) {
+                val reason = "I paused because the same action was requested repeatedly ($actionKey). No automatic Back or Home action was taken. Please review the phone and give me a new command."
+                addLog("Safe stop: $reason")
+                fail(reason)
+                speak(reason)
+                return
             }
             recentActions.add(actionKey)
             if (recentActions.size > 5) recentActions.removeAt(0)
