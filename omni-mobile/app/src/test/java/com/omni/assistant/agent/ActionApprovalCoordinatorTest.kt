@@ -48,6 +48,29 @@ class ActionApprovalCoordinatorTest {
     }
 
     @Test
+    fun newerRequestInvalidatesPreviousTicketAndPrompt() {
+        val coordinator = coordinator()
+        val first = request(coordinator)
+        val second = coordinator.request("action:archive:alice", "screen:chat:alice", 2_000L) { id, expiry ->
+            ActionApprovalPrompt.create(
+                ticketId = id,
+                appPackage = "com.example.chat",
+                action = AgentAction.Tap(nodeId = "archive"),
+                targetLabel = "Archive chat",
+                expiresAtElapsedRealtime = expiry,
+            )
+        }
+
+        assertEquals("ticket-1", second.ticketId)
+        assertFalse(first === coordinator.pendingPrompt.value)
+        val oldAttempt = coordinator.approve(
+            first.ticketId, "action:send:alice", "screen:chat:alice", 2_100L,
+        )
+        assertEquals(ActionApprovalGate.Decision.NO_PENDING_TICKET, oldAttempt)
+        assertSame(second, coordinator.pendingPrompt.value)
+    }
+
+    @Test
     fun wrongTicketIdDoesNotClearCurrentPrompt() {
         val coordinator = coordinator()
         val prompt = request(coordinator)
