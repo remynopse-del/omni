@@ -56,7 +56,7 @@ class SpeechCorrector(appNames: List<String>) {
 
         if (bestScore < THRESHOLD || bestApp == null || bestRange == null) return text
 
-        Log.d(TAG, "'$text' -> replacing '${words.slice(bestRange).joinToString(" ")}' with '${bestApp.original}' (score=${"%.2f".format(bestScore)})")
+        Log.d(TAG, "Speech correction applied (score=${"%.2f".format(bestScore)})")
 
         val result = words.toMutableList()
         result[bestRange.first] = bestApp.original
