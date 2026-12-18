@@ -4,7 +4,7 @@
 The community backend URL defaults to http://localhost:4000 for local development. The release Network Security Configuration correctly blocks all cleartext traffic, but a CommunityRelease APK could still be built with that unusable localhost URL and fail only at runtime.
 
 ## Change
-- Detect explicit CommunityRelease assembly/bundle tasks and aggregate assembleRelease/bundleRelease tasks.
+- Detect explicit CommunityRelease tasks, fully qualified assembleRelease/bundleRelease tasks, and aggregate assemble/build tasks.
 - Fail Gradle configuration early unless OMNI_COMMUNITY_BACKEND_URL begins with HTTPS.
 - Keep localhost HTTP available for debug builds only.
 
