@@ -334,10 +334,9 @@ class OmniListenerService : Service() {
                 DeepgramSessionClient(application as OmniApplication)
                     .create(cachedSpeechLanguage, model, keyterms)
             }.getOrElse { error ->
-                if (requestId == deepgramRequestId) {
-                    pendingDeepgramMode = null
-                    pendingDeepgramConfig = null
-                }
+                if (requestId != deepgramRequestId) return@launch
+                pendingDeepgramMode = null
+                pendingDeepgramConfig = null
                 Log.e(TAG, "Deepgram session setup failed (${error.javaClass.simpleName})")
                 if (mode == ListenMode.COMMAND && isListeningForCommand) {
                     Log.d(TAG, "Falling back to built-in recognizer for command")
