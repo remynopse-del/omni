@@ -424,6 +424,9 @@ class OmniListenerService : Service() {
                 onError = { _ ->
                     scope.launch {
                         if (requestId != deepgramRequestId) return@launch
+                        // Invalidate this client immediately so duplicate/late error
+                        // callbacks cannot schedule multiple retries or stop a new client.
+                        invalidatePendingDeepgramRequest()
                         Log.e(TAG, "Deepgram audio stream failed")
                         deepgramClient?.stop()
                         deepgramClient = null
