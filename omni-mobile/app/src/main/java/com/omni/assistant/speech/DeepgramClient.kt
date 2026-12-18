@@ -247,6 +247,26 @@ class DeepgramClient(
             var prevSample = 0
             while (isRecording && isActive) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                when (audioReadDisposition(read)) {
+                    AudioReadDisposition.RETRY -> {
+                        delay(10)
+                        continue
+                    }
+                    AudioReadDisposition.ERROR -> {
+                        if (!isRecording) break
+                        Log.w(TAG, "AudioRecord read failed (code=$read); trying fallback source")
+                        val nextIndex = reopenAudioSource(sources, selectedSourceIndex + 1, bufferSize)
+                        if (nextIndex != null) {
+                            selectedSourceIndex = nextIndex
+                            zeroPeakMs = 0L
+                            dcOffset = 0.0
+                            prevSample = 0
+                            continue
+                        }
+                        break
+                    }
+                    AudioReadDisposition.DATA -> Unit
+                }
                 if (read > 0) {
                     // Apply software gain — Samsung A54 mic is heavily attenuated
                     // even with MIC source. Boost 4x with hard-clipping protection.
@@ -293,13 +313,14 @@ class DeepgramClient(
                     }
                     if (zeroPeakMs >= SILENT_SOURCE_FALLBACK_MS && selectedSourceIndex < sources.lastIndex) {
                         val nextIndex = reopenAudioSource(sources, selectedSourceIndex + 1, bufferSize)
-                        if (nextIndex != selectedSourceIndex) {
+                        if (nextIndex != null) {
                             selectedSourceIndex = nextIndex
                             zeroPeakMs = 0L
                             dcOffset = 0.0
                             prevSample = 0
                             continue
                         }
+                        break
                     }
                     val payload = buffer.copyOf(read).toByteString()
                     // Buffer raw PCM for Whisper transcription in command mode
@@ -341,8 +362,8 @@ class DeepgramClient(
         }
     }
 
-    private fun reopenAudioSource(sources: IntArray, startIndex: Int, bufferSize: Int): Int {
-        if (!isRecording) return startIndex - 1
+    private fun reopenAudioSource(sources: IntArray, startIndex: Int, bufferSize: Int): Int? {
+        if (!isRecording) return null
 
         val previous = audioRecord
         try { previous?.stop() } catch (_: Exception) {}
@@ -362,7 +383,7 @@ class DeepgramClient(
             } catch (_: SecurityException) {
                 isRecording = false
                 onError("Microphone permission not granted")
-                return sources.lastIndex
+                return null
             } catch (e: Exception) {
                 Log.w(TAG, "Audio source=$source failed: ${e.message}")
                 continue
@@ -387,7 +408,7 @@ class DeepgramClient(
         Log.e(TAG, "All fallback audio sources failed after silent wake stream")
         isRecording = false
         onError("Microphone stream is silent")
-        return sources.lastIndex
+        return null
     }
 
     // ─── Message Handling ────────────────────────────────────────────────────
