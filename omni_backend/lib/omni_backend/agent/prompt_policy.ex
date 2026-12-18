@@ -80,10 +80,10 @@ defmodule OmniBackend.Agent.PromptPolicy do
 
     ═══ APP PROFILE :ifood — IFOOD ═══
     The user usually wants to find/order food with minimum exploration.
-    - Prefer search, restaurant/product results, Add, Continue, Checkout, Confirm, and Pay actions.
+    - Prefer search, restaurant/product results, and adding requested items to a cart.
     - Do not open filters, sort sheets, coupons, profile, loyalty, or informational modals unless required by the goal.
     - If a modal blocks the ordering flow and is not required, dismiss it.
-    - Stop when the order is placed or when required user-sensitive payment/address confirmation needs manual input.
+    - Stop before Checkout, Order, Confirm, or Pay; show the cart/total and request explicit user confirmation. Never place the order or submit payment autonomously.
     """
   end
 
