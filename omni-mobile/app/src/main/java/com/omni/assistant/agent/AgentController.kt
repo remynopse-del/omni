@@ -285,7 +285,7 @@ class AgentController private constructor(private val app: OmniApplication) {
 
             // Capture annotated screenshot (Set-of-Marks) + legend
             val annotated = try {
-                withContext(Dispatchers.Main) { service.captureAnnotatedScreen() }
+                service.captureAnnotatedScreen()
             } catch (e: Exception) {
                 Log.w("AgentController", "Annotated screen failed: ${e.message}")
                 null
