@@ -204,44 +204,41 @@ class DeepgramClient(
         )
         var selected: AudioRecord? = null
         var selectedSourceIndex = -1
-        for (src in sources) {
+        for ((index, source) in sources.withIndex()) {
             val rec = try {
-                AudioRecord(src, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, bufferSize * 2)
             } catch (_: SecurityException) {
                 onError("Microphone permission not granted")
                 return false
             } catch (_: Exception) { continue }
-            if (rec.state == AudioRecord.STATE_INITIALIZED) {
-                Log.d(TAG, "Using audio source=$src")
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { rec.release() }
+                continue
+            }
+            try {
+                rec.startRecording()
+            } catch (_: SecurityException) {
+                runCatching { rec.release() }
+                onError("Microphone permission not granted")
+                return false
+            } catch (error: Exception) {
+                runCatching { rec.release() }
+                Log.w(TAG, "Audio source $source failed to start (${error.javaClass.simpleName})")
+                continue
+            }
+            if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                Log.d(TAG, "Using audio source=$source")
                 selected = rec
-                selectedSourceIndex = sources.indexOf(src)
+                selectedSourceIndex = index
                 break
             }
-            rec.release()
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
         }
         audioRecord = selected
-
-        if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-            onError("Failed to initialize audio recorder")
-            return false
-        }
-
-        try {
-            audioRecord?.startRecording()
-        } catch (_: SecurityException) {
-            releaseAudioRecord()
-            onError("Microphone permission not granted")
-            return false
-        } catch (error: Exception) {
-            releaseAudioRecord()
-            Log.w(TAG, "AudioRecord start failed (${error.javaClass.simpleName})")
-            onError("Failed to start microphone capture")
-            return false
-        }
-        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            releaseAudioRecord()
-            onError("Microphone did not enter recording state")
+        if (audioRecord == null) {
+            onError("No microphone source could enter recording state")
             return false
         }
         isRecording = true
