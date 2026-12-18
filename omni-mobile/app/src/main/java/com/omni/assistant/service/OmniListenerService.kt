@@ -372,7 +372,10 @@ class OmniListenerService : Service() {
                 wakeWord = cachedWakeWord,
                 onWakeWordDetected = {
                     scope.launch {
-                        if (mode == ListenMode.WAKE_WORD && isListeningForWakeWord) {
+                        if (requestId == deepgramRequestId &&
+                            mode == ListenMode.WAKE_WORD &&
+                            isListeningForWakeWord
+                        ) {
                             onWakeWordDetected()
                         }
                     }
