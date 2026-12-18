@@ -96,8 +96,11 @@ class MainActivity : ComponentActivity() {
             val subscriptionActive = repo.subscriptionStatus.first() == "active" &&
                 repo.subscriptionPlan.first() != "free"
             val wakeWordEnabled = repo.wakeWordEnabled.first()
-            if (authToken.isBlank() || !onboardingComplete || !subscriptionActive || !wakeWordEnabled) {
-                Log.d("OmniMain", "Skipping wake word until sign-in, subscription, and onboarding complete")
+            val speechProvider = repo.speechProvider.first().lowercase()
+            if (authToken.isBlank() || !onboardingComplete || !subscriptionActive ||
+                !wakeWordEnabled || speechProvider != "deepgram"
+            ) {
+                Log.d("OmniMain", "Skipping wake word until account, subscription, onboarding and Deepgram are ready")
                 return@launch
             }
             // DataStore reads may suspend while the Activity moves to the background.
