@@ -41,6 +41,8 @@ class OmniAccessibilityService : AccessibilityService() {
     // Screenshot callbacks must not be queued behind a main-thread caller that is
     // synchronously waiting for them. A dedicated executor also keeps bitmap copies
     // off the UI thread.
+    private var reconnectForegroundPackage: String? = null
+
     private val screenshotExecutor = java.util.concurrent.Executor { command ->
         Thread(command, "OmniScreenshotCallback").apply { isDaemon = true }.start()
     }
@@ -57,12 +59,16 @@ class OmniAccessibilityService : AccessibilityService() {
         } finally {
             root?.recycle()
         }
-        if (pkg.isBlank() || pkg == "com.android.systemui") {
-            // Fail closed until Android reports a known foreground application.
+        if (pkg.isBlank() || pkg == "com.android.systemui" || pkg.contains("settings", ignoreCase = true)) {
+            // Manual re-enablement happens inside Android Settings. Do not resume
+            // the previous task on the settings screen; wait until the user returns
+            // to a different foreground app.
+            reconnectForegroundPackage = pkg.takeIf { it.isNotBlank() }
             suspended.value = true
             return
         }
 
+        reconnectForegroundPackage = null
         foregroundPackage.value = pkg
         if (SensitiveAppGuard.isSensitive(pkg)) {
             suspended.value = true
@@ -84,9 +90,20 @@ class OmniAccessibilityService : AccessibilityService() {
 
         val pkg = resolveForegroundPackage(event) ?: return
         foregroundPackage.value = pkg
-        if (pkg == "com.android.systemui") {
+        if (pkg == "com.android.systemui" || pkg.contains("settings", ignoreCase = true)) {
             suspended.value = true
+            if (reconnectForegroundPackage == null) reconnectForegroundPackage = pkg
             return
+        }
+
+        // A safe app transition away from the settings/system screen that was
+        // active at reconnect is required before the suspended task can resume.
+        if (reconnectForegroundPackage != null) {
+            if (pkg == reconnectForegroundPackage) {
+                suspended.value = true
+                return
+            }
+            reconnectForegroundPackage = null
         }
 
         val sensitive = SensitiveAppGuard.isSensitive(pkg)
