@@ -197,33 +197,13 @@ class OmniListenerService : Service() {
 
     private fun startWakeWordListening() {
         if (!wakeWordEnabled) {
-            deepgramRetryAttempt = 0
-            invalidatePendingDeepgramRequest()
-            Log.d(TAG, "Wake word disabled in settings")
-            updateNotification("Wake word disabled")
-            isListeningForWakeWord = false
-            isListeningForCommand = false
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            deepgramClient?.stop()
-            deepgramClient = null
-            activeDeepgramMode = null
-            activeDeepgramConfig = null
+            Log.d(TAG, "Wake word disabled in settings; stopping listener service")
+            shutdown()
             return
         }
         if (!useDeepgramForAll) {
-            deepgramRetryAttempt = 0
-            invalidatePendingDeepgramRequest()
-            Log.d(TAG, "Skipping wake word until Deepgram speech is available. Use Start Listening button instead.")
-            updateNotification("Deepgram required for wake word")
-            isListeningForWakeWord = false
-            isListeningForCommand = false
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            deepgramClient?.stop()
-            deepgramClient = null
-            activeDeepgramMode = null
-            activeDeepgramConfig = null
+            Log.d(TAG, "Deepgram wake-word provider unavailable; stopping listener service")
+            shutdown()
             return
         }
         if (
