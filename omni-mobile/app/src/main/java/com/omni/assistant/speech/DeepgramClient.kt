@@ -437,10 +437,8 @@ class DeepgramClient(
             val json = gson.fromJson(text, JsonObject::class.java)
             when (json.get("type")?.asString) {
                 "Error" -> {
-                    val message = json.get("message")?.asString
-                        ?: json.get("description")?.asString
-                        ?: text.take(200)
-                    onError("Deepgram error event: $message")
+                    val code = json.get("code")?.asString?.takeIf { it.isNotBlank() }
+                    onError(if (code != null) "Deepgram error event (code=$code)" else "Deepgram error event")
                 }
                 "TurnInfo" -> {
                     val transcript = json.get("transcript")?.asString?.trim()
