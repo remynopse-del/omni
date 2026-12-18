@@ -198,6 +198,18 @@ class OmniAccessibilityService : AccessibilityService() {
     fun executeAction(action: AgentAction): ActionResult {
         if (suspended.value) return ActionResult(false, "Blocked: sensitive app in foreground")
 
+        // Stop obvious commit controls before tapping them. This is a label-based
+        // fallback guard; it cannot replace a dedicated, user-confirmed approval UI.
+        if (action is AgentAction.Tap) {
+            val targetLabel = resolveTapTargetLabel(action)
+            if (ActionSafetyPolicy.requiresApproval(targetLabel)) {
+                return ActionResult(
+                    false,
+                    "Blocked consequential action '$targetLabel'. Complete this action manually after reviewing its target and consequences."
+                )
+            }
+        }
+
         // Pre-validate actions that target specific nodes
         val validation = validateAction(action)
         if (validation != null) return validation
@@ -254,6 +266,72 @@ class OmniAccessibilityService : AccessibilityService() {
             }
             is AgentAction.Done -> ActionResult(true, "Done")
         }
+    }
+
+    private fun resolveTapTargetLabel(action: AgentAction.Tap): String {
+        val root = rootInActiveWindow ?: return ""
+        try {
+            if (action.nodeId != null) {
+                val node = findNodeById(root, action.nodeId)
+                if (node == null) {
+                    val bounds = parseBoundsId(action.nodeId) ?: return ""
+                    return findLabelAtPoint(root, (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 0)
+                }
+                try {
+                    val labels = mutableListOf<String>()
+                    var current: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (current != null && depth < 7) {
+                        val label = current.text?.toString()?.takeIf { it.isNotBlank() }
+                            ?: current.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                        if (label != null) labels.add(label)
+                        val next = current.parent
+                        if (current !== node) current.recycle()
+                        current = next
+                        depth++
+                    }
+                    current?.recycle()
+                    return labels.joinToString(" ")
+                } finally {
+                    node.recycle()
+                }
+            }
+
+            val x = action.x ?: return ""
+            val y = action.y ?: return ""
+            return findLabelAtPoint(root, x, y, 0)
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun findLabelAtPoint(
+        node: AccessibilityNodeInfo,
+        x: Int,
+        y: Int,
+        depth: Int
+    ): String {
+        if (depth > 20) return ""
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return ""
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val childLabel = try {
+                findLabelAtPoint(child, x, y, depth + 1)
+            } finally {
+                child.recycle()
+            }
+            if (childLabel.isNotBlank()) {
+                val ownLabel = node.text?.toString()?.takeIf { it.isNotBlank() }
+                    ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                return listOfNotNull(ownLabel, childLabel).joinToString(" ")
+            }
+        }
+        return node.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
     }
 
     private fun validateAction(action: AgentAction): ActionResult? {
