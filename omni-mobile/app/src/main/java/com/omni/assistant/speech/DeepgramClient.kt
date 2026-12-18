@@ -28,7 +28,6 @@ class DeepgramClient(
     private val onCommandComplete: (String) -> Unit = {},
     private val onNoCommand: () -> Unit = {},
     private val onAudioLevel: (Float) -> Unit = {},
-    private val onConnected: () -> Unit = {},
     private val onError: (String) -> Unit
 ) {
 
@@ -40,6 +39,11 @@ class DeepgramClient(
     private var recordingJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val gson = Gson()
+    @Volatile private var onConnected: () -> Unit = {}
+
+    fun setOnConnectedListener(listener: () -> Unit) {
+        onConnected = listener
+    }
 
     private var mode: ListenMode = ListenMode.WAKE_WORD
     private val commandTranscript = StringBuilder()
