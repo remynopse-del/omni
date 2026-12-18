@@ -239,7 +239,7 @@ class OmniAccessibilityService : AccessibilityService() {
             is AgentAction.TypeText -> {
                 val ok = executeType(action)
                 val target = action.nodeId ?: action.x?.let { "(${action.x}, ${action.y})" } ?: "focused field"
-                if (ok) ActionResult(true, "Typed \"${action.text.take(50)}\" into $target")
+                if (ok) ActionResult(true, "Entered text into $target")
                 else ActionResult(false, "Type failed — no editable field at $target. Try tapping the input field first, then type.")
             }
             is AgentAction.Swipe -> {
