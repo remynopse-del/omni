@@ -165,6 +165,7 @@ class DeepgramClient(
         }
     }
 
+    @Synchronized
     fun stop() {
         intentionallyStopping = true
         wsOpen = false
@@ -406,12 +407,14 @@ class DeepgramClient(
         } catch (_: Exception) {}
     }
 
+    @Synchronized
     private fun reopenAudioSource(sources: IntArray, startIndex: Int, bufferSize: Int): Int? {
         if (!isRecording) return null
 
         releaseAudioRecord()
 
         for (index in startIndex until sources.size) {
+            if (!isRecording) return null
             val source = sources[index]
             val rec = try {
                 AudioRecord(
@@ -434,16 +437,22 @@ class DeepgramClient(
                 try {
                     rec.startRecording()
                 } catch (_: SecurityException) {
-                    rec.release()
+                    runCatching { rec.release() }
                     audioRecord = null
                     isRecording = false
                     onError("Microphone permission not granted")
                     return null
                 } catch (error: Exception) {
-                    rec.release()
+                    runCatching { rec.release() }
                     audioRecord = null
                     Log.w(TAG, "Fallback audio source failed to start (${error.javaClass.simpleName})")
                     continue
+                }
+                if (!isRecording) {
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                    audioRecord = null
+                    return null
                 }
                 Log.w(TAG, "Wake audio source was silent; switched to source=$source")
                 return index
