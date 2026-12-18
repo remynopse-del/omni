@@ -184,9 +184,11 @@ class OmniListenerService : Service() {
             return
         }
         if (
-            pendingDeepgramMode == ListenMode.WAKE_WORD ||
+            (pendingDeepgramMode == ListenMode.WAKE_WORD &&
+                pendingDeepgramConfig == deepgramConfig(ListenMode.WAKE_WORD)) ||
             (isListeningForWakeWord &&
                 activeDeepgramMode == ListenMode.WAKE_WORD &&
+                activeDeepgramConfig == deepgramConfig(ListenMode.WAKE_WORD) &&
                 deepgramClient?.isConnected == true)
         ) {
             Log.d(TAG, "Wake-word listener already active or provisioning")
