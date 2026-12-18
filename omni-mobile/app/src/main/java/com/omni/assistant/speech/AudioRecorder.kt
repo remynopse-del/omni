@@ -72,6 +72,11 @@ class AudioRecorder(
             audioRecord = null
             return false
         }
+        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            releaseRecorder()
+            Log.w(TAG, "AudioRecord did not enter recording state")
+            return false
+        }
         isRecording = true
 
         recordingJob = scope.launch {
