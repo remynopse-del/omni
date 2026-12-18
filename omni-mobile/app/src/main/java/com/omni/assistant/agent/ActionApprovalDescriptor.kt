@@ -81,9 +81,12 @@ data class ActionApprovalDescriptor(
         }
 
         private fun StringBuilder.field(name: String, value: String?) {
-            val safeValue = value ?: return append("$name:-1:")
             append(name.length).append(':').append(name)
-            append(value.length).append(':').append(value)
+            if (value == null) {
+                append("-1:")
+            } else {
+                append(value.length).append(':').append(value)
+            }
         }
     }
 }
