@@ -370,7 +370,7 @@ class OmniAccessibilityService : AccessibilityService() {
                                 node.recycle()
                                 return ActionResult(false, "Node '${action.nodeId}' exists but is disabled.")
                             }
-                            node.recycle()
+                            if (node !== root) node.recycle()
                         }
                     }
                 }
@@ -382,7 +382,7 @@ class OmniAccessibilityService : AccessibilityService() {
                         }
                         if (!node.isEditable) {
                             val label = node.text?.toString()?.take(30) ?: node.className?.toString() ?: ""
-                            node.recycle()
+                            if (node !== root) node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' ($label) is not editable. Look for an EditText or input field.")
                         }
                         node.recycle()
@@ -398,7 +398,7 @@ class OmniAccessibilityService : AccessibilityService() {
                             node.recycle()
                             return ActionResult(false, "Node '${action.nodeId}' is not scrollable. Use swipe instead or find a scrollable container.")
                         }
-                        node.recycle()
+                        if (node !== root) node.recycle()
                     }
                 }
                 else -> {}
@@ -421,13 +421,13 @@ class OmniAccessibilityService : AccessibilityService() {
                         val target = clickable ?: node
                         val clickResult = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         if (clickResult) {
-                            if (clickable != null && clickable !== node) clickable.recycle()
+                            if (clickable != null && clickable !== node && clickable !== root) clickable.recycle()
                             if (node !== root) node.recycle()
                             return true
                         }
                         val bounds = android.graphics.Rect()
                         target.getBoundsInScreen(bounds)
-                        if (clickable != null && clickable !== node) clickable.recycle()
+                        if (clickable != null && clickable !== node && clickable !== root) clickable.recycle()
                         if (node !== root) node.recycle()
                         if (bounds.width() > 0 && bounds.height() > 0) {
                             fallbackPoint = bounds.exactCenterX() to bounds.exactCenterY()
@@ -603,7 +603,7 @@ class OmniAccessibilityService : AccessibilityService() {
                         else
                             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                         val result = node.performAction(scrollAction)
-                        node.recycle()
+                        if (node !== root) node.recycle()
                         return result
                     }
                 } finally {
