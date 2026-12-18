@@ -80,7 +80,7 @@ class WhisperClient(private val app: OmniApplication) {
             Log.d(TAG, "Whisper transcription received (${text.length} chars, lang=$lang, audio=${pcmAudio.size / 1024}KB)")
             TranscriptionResult(text, lang)
         } catch (e: Exception) {
-            Log.e(TAG, "Whisper error: ${e.message}")
+            Log.e(TAG, "Whisper request failed (${e.javaClass.simpleName})")
             null
         }
     }
