@@ -108,12 +108,13 @@ class DeepgramClient(
         }
         if (!startAudioCapture(context)) return
 
-        val request = Request.Builder()
-            .url(websocketUrl)
-            .header("Authorization", "Bearer $accessToken")
-            .build()
+        try {
+            val request = Request.Builder()
+                .url(websocketUrl)
+                .header("Authorization", "Bearer $accessToken")
+                .build()
 
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 Log.d(TAG, "Connected (mode=$mode)")
                 synchronized(pendingAudio) {
@@ -152,7 +153,20 @@ class DeepgramClient(
                     onError("Speech connection closed (code=$code)")
                 }
             }
-        })
+            })
+        } catch (error: Exception) {
+            Log.e(TAG, "WebSocket setup failed (${error.javaClass.simpleName})")
+            wsOpen = false
+            isRecording = false
+            recordingJob?.cancel()
+            recordingJob = null
+            releaseAudioRecord()
+            synchronized(pendingAudio) {
+                pendingAudio.clear()
+                pendingBytes = 0
+            }
+            onError("Speech connection failed")
+        }
     }
 
     fun switchMode(newMode: ListenMode) {
