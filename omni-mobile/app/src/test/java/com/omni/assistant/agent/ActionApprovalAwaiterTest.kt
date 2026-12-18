@@ -19,6 +19,29 @@ class ActionApprovalAwaiterTest {
         )
 
     @Test
+    fun waiterIsRegisteredBeforePromptCanBePublished() = runBlocking {
+        val awaiter = ActionApprovalAwaiter()
+        var promptPublished = false
+
+        val task = async {
+            awaiter.awaitDecision(
+                prompt(),
+                nowElapsedRealtime = { 1_000L },
+                onReady = {
+                    assertTrue(awaiter.hasPendingDecision())
+                    promptPublished = true
+                },
+            )
+        }
+        while (!promptPublished) yield()
+
+        // A response in the first UI frame is now guaranteed to find the waiter.
+        assertTrue(awaiter.resolve("ticket-1", true))
+        assertTrue(task.await())
+        assertFalse(awaiter.hasPendingDecision())
+    }
+
+    @Test
     fun matchingApprovalResolvesSuspendedCoroutine() = runBlocking {
         val awaiter = ActionApprovalAwaiter()
         val task = async { awaiter.awaitDecision(prompt()) { 1_000L } }
