@@ -51,32 +51,35 @@ class AudioRecorder(
                 AudioRecord(src, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, bufferSize * 2)
             } catch (_: Exception) { continue }
-            if (rec.state == AudioRecord.STATE_INITIALIZED) {
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { rec.release() }
+                continue
+            }
+            try {
+                rec.startRecording()
+            } catch (_: SecurityException) {
+                runCatching { rec.release() }
+                Log.w(TAG, "Microphone permission was revoked while starting")
+                return false
+            } catch (error: Exception) {
+                runCatching { rec.release() }
+                Log.w(TAG, "Command audio source $src failed to start (${error.javaClass.simpleName})")
+                continue
+            }
+            if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 Log.d(TAG, "Using command audio source=$src")
                 selected = rec
                 break
             }
-            rec.release()
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
         }
         audioRecord = selected ?: run {
-            Log.e(TAG, "Failed to initialize command audio recorder")
+            Log.e(TAG, "No command audio source could enter recording state")
             return false
         }
 
         audioBuffer.reset()
-        try {
-            audioRecord?.startRecording()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start command audio recorder (${e.javaClass.simpleName})")
-            audioRecord?.release()
-            audioRecord = null
-            return false
-        }
-        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            releaseRecorder()
-            Log.w(TAG, "AudioRecord did not enter recording state")
-            return false
-        }
         isRecording = true
 
         recordingJob = scope.launch {
