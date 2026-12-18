@@ -310,13 +310,13 @@ class OmniListenerService : Service() {
                     DeepgramSessionClient(application as OmniApplication)
                         .create(cachedSpeechLanguage, model, keyterms)
                 }.getOrElse { error ->
-                    Log.e(TAG, "Deepgram session error: ${error.message}")
+                    Log.e(TAG, "Deepgram session setup failed (${error.javaClass.simpleName})")
                     if (mode == ListenMode.COMMAND && isListeningForCommand) {
                         Log.d(TAG, "Falling back to built-in recognizer for command")
                         updateNotification("Listening... speak your command")
                         startBuiltinRecognizer(wakeWordMode = false)
                     } else {
-                        updateNotification("Speech unavailable: ${error.message}")
+                        updateNotification("Speech service unavailable")
                     }
                     return@launch
                 }
@@ -400,7 +400,7 @@ class OmniListenerService : Service() {
                     }
                 },
                 onError = { error ->
-                    Log.e(TAG, "Deepgram error: $error")
+                    Log.e(TAG, "Deepgram audio stream failed")
                     scope.launch {
                         deepgramClient?.stop()
                         deepgramClient = null
