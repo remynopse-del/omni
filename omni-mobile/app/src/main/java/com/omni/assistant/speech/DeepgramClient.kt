@@ -325,15 +325,20 @@ class DeepgramClient(
                     } else {
                         zeroPeakMs = 0L
                     }
-                    if (zeroPeakMs >= SILENT_SOURCE_FALLBACK_MS && selectedSourceIndex < sources.lastIndex) {
-                        val nextIndex = reopenAudioSource(sources, selectedSourceIndex + 1, bufferSize)
-                        if (nextIndex != null) {
-                            selectedSourceIndex = nextIndex
-                            zeroPeakMs = 0L
-                            dcOffset = 0.0
-                            prevSample = 0
-                            continue
+                    if (zeroPeakMs >= SILENT_SOURCE_FALLBACK_MS) {
+                        if (selectedSourceIndex < sources.lastIndex) {
+                            val nextIndex = reopenAudioSource(sources, selectedSourceIndex + 1, bufferSize)
+                            if (nextIndex != null) {
+                                selectedSourceIndex = nextIndex
+                                zeroPeakMs = 0L
+                                dcOffset = 0.0
+                                prevSample = 0
+                                continue
+                            }
+                            break
                         }
+                        isRecording = false
+                        onError("Microphone stream is silent")
                         break
                     }
                     val payload = buffer.copyOf(read).toByteString()
@@ -381,7 +386,7 @@ class DeepgramClient(
 
         val previous = audioRecord
         try { previous?.stop() } catch (_: Exception) {}
-        previous?.release()
+        try { previous?.release() } catch (_: Exception) {}
         audioRecord = null
 
         for (index in startIndex until sources.size) {
