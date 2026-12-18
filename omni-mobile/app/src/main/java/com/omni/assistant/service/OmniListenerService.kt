@@ -42,6 +42,7 @@ class OmniListenerService : Service() {
     private var deepgramRequestId = 0
     private var pendingDeepgramMode: ListenMode? = null
     private var pendingDeepgramConfig: String? = null
+    private var deepgramRetryAttempt = 0
     private var activeDeepgramMode: ListenMode? = null
     private var activeDeepgramConfig: String? = null
     private var activeCommandId = 0
@@ -143,8 +144,27 @@ class OmniListenerService : Service() {
         pendingDeepgramConfig = null
     }
 
+    private fun scheduleDeepgramRetry(mode: ListenMode) {
+        if (mode != ListenMode.WAKE_WORD || !isListeningForWakeWord) return
+        val waitMs = DeepgramRetryPolicy.delayMillis(deepgramRetryAttempt)
+        if (waitMs == null) {
+            isListeningForWakeWord = false
+            updateNotification("Speech service unavailable. Check your connection and try again.")
+            return
+        }
+        deepgramRetryAttempt++
+        val generation = deepgramRequestId
+        scope.launch {
+            delay(waitMs)
+            if (generation == deepgramRequestId && isListeningForWakeWord) {
+                startOrSwitchDeepgram(mode)
+            }
+        }
+    }
+
     private fun startWakeWordListening() {
         if (!wakeWordEnabled) {
+            deepgramRetryAttempt = 0
             invalidatePendingDeepgramRequest()
             Log.d(TAG, "Wake word disabled in settings")
             updateNotification("Wake word disabled")
@@ -159,6 +179,7 @@ class OmniListenerService : Service() {
             return
         }
         if (!useDeepgramForAll) {
+            deepgramRetryAttempt = 0
             invalidatePendingDeepgramRequest()
             Log.d(TAG, "Skipping wake word until Deepgram speech is available. Use Start Listening button instead.")
             updateNotification("Deepgram required for wake word")
@@ -183,6 +204,7 @@ class OmniListenerService : Service() {
             Log.d(TAG, "Wake-word listener already active or provisioning")
             return
         }
+        if (!isListeningForWakeWord) deepgramRetryAttempt = 0
         isListeningForWakeWord = true
         isListeningForCommand = false
         updateNotification("Listening for \"$cachedWakeWord\"...")
@@ -321,6 +343,15 @@ class OmniListenerService : Service() {
                     Log.d(TAG, "Falling back to built-in recognizer for command")
                     updateNotification("Listening... speak your command")
                     startBuiltinRecognizer(wakeWordMode = false)
+                } else if (mode == ListenMode.WAKE_WORD && isListeningForWakeWord) {
+                    val message = error.message.orEmpty()
+                    if (DeepgramRetryPolicy.isFatalSessionError(message)) {
+                        isListeningForWakeWord = false
+                        updateNotification("Speech provider authentication failed. Check provider configuration.")
+                    } else {
+                        invalidatePendingDeepgramRequest()
+                        scheduleDeepgramRetry(mode)
+                    }
                 } else {
                     updateNotification("Speech service unavailable")
                 }
@@ -421,7 +452,7 @@ class OmniListenerService : Service() {
                         }
                     }
                 },
-                onError = { _ ->
+                onError = { error ->
                     scope.launch {
                         if (requestId != deepgramRequestId) return@launch
                         // Invalidate this client immediately so duplicate/late error
@@ -437,10 +468,22 @@ class OmniListenerService : Service() {
                             startBuiltinRecognizer(wakeWordMode = false)
                             return@launch
                         }
-                        delay(2000)
-                        if (isListeningForWakeWord) {
-                            startOrSwitchDeepgram(ListenMode.WAKE_WORD)
+                        if (DeepgramRetryPolicy.isFatalMicrophoneError(error)) {
+                            isListeningForWakeWord = false
+                            updateNotification("Microphone unavailable. Check permission and microphone settings.")
+                            return@launch
                         }
+                        if (DeepgramRetryPolicy.isFatalSessionError(error)) {
+                            isListeningForWakeWord = false
+                            updateNotification("Speech provider authentication failed. Check provider configuration.")
+                            return@launch
+                        }
+                        scheduleDeepgramRetry(mode)
+                    }
+                },
+                onConnected = {
+                    scope.launch {
+                        if (requestId == deepgramRequestId) deepgramRetryAttempt = 0
                     }
                 }
             )
