@@ -2,9 +2,9 @@ package com.omni.assistant.service
 
 internal object SensitiveInputPolicy {
     private val sensitiveWords = setOf(
-        "password", "passcode", "pin", "otp", "cvv", "cvc", "ssn",
+        "password", "passcode", "passphrase", "pass", "pwd", "pin", "otp", "cvv", "cvc", "ssn",
         "senha", "contraseña", "contrasena", "passwort", "пароль",
-        "비밀번호", "암호", "clave", "passport"
+        "비밀번호", "암호", "clave", "passport", "secret", "token", "mnemonic"
     )
     private val sensitivePhrases = listOf(
         "verification code",
@@ -23,6 +23,19 @@ internal object SensitiveInputPolicy {
         "authentication code",
         "secret key",
         "private key",
+        "api key",
+        "api token",
+        "access token",
+        "refresh token",
+        "bearer token",
+        "client secret",
+        "auth token",
+        "two factor code",
+        "2fa code",
+        "auth code",
+        "recovery phrase",
+        "seed phrase",
+        "wallet seed phrase",
         "routing number",
         "iban",
         "swift code",
