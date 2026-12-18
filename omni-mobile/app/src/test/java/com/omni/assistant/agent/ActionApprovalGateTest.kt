@@ -87,6 +87,27 @@ class ActionApprovalGateTest {
         )
     }
 
+    @Test
+    fun expiryBoundaryClearsPendingTicket() {
+        val gate = gate(ttl = 500L)
+        gate.issue("send:alice:hello", "screen:compose:42", 1_000L)
+
+        assertFalse(gate.hasPendingTicket(1_500L))
+        assertFalse(gate.hasPendingTicket())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsBlankTicketId() {
+        ActionApprovalGate(idFactory = { " " })
+            .issue("send:alice:hello", "screen:compose:42", 1_000L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsExpiryArithmeticOverflow() {
+        ActionApprovalGate(ttlMillis = 30_000L)
+            .issue("send:alice:hello", "screen:compose:42", Long.MAX_VALUE - 10L)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnboundedTicketLifetime() {
         ActionApprovalGate(ttlMillis = 60_001L)
