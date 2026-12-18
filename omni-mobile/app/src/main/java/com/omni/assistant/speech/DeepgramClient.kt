@@ -28,8 +28,8 @@ class DeepgramClient(
     private val onCommandComplete: (String) -> Unit = {},
     private val onNoCommand: () -> Unit = {},
     private val onAudioLevel: (Float) -> Unit = {},
-    private val onError: (String) -> Unit,
-    private val onConnected: () -> Unit = {}
+    private val onConnected: () -> Unit = {},
+    private val onError: (String) -> Unit
 ) {
 
     private var webSocket: WebSocket? = null
