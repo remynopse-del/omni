@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.omni.assistant.OmniApplication
 import com.omni.assistant.agent.AgentController
@@ -85,6 +86,10 @@ class MainActivity : ComponentActivity() {
 
     fun startWakeWordIfReady() {
         lifecycleScope.launch {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                Log.d("OmniMain", "Deferring microphone service start until Activity is resumed")
+                return@launch
+            }
             val repo = (application as OmniApplication).settingsRepository
             val authToken = repo.authToken.first()
             val onboardingComplete = repo.onboardingComplete.first()
@@ -95,15 +100,22 @@ class MainActivity : ComponentActivity() {
                 Log.d("OmniMain", "Skipping wake word until sign-in, subscription, and onboarding complete")
                 return@launch
             }
+            // DataStore reads may suspend while the Activity moves to the background.
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                Log.d("OmniMain", "Deferring microphone service start because Activity is no longer resumed")
+                return@launch
+            }
 
             val hasPermission = ContextCompat.checkSelfPermission(
                 this@MainActivity, Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
             Log.d("OmniMain", "startWakeWordIfReady: hasPermission=$hasPermission")
             if (hasPermission) {
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                 Log.d("OmniMain", "Starting wake word service...")
                 sendServiceAction(OmniListenerService.ACTION_START_WAKE_WORD)
             } else {
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                 Log.d("OmniMain", "Requesting mic permission for wake word...")
                 pendingServiceAction = OmniListenerService.ACTION_START_WAKE_WORD
                 requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
