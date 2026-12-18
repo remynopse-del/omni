@@ -34,6 +34,21 @@ class SensitiveAppGuardTest {
         assertTrue(SensitiveAppGuard.isSensitive("com.Example.Wallet.App"))
     }
 
+    @Test
+    fun isSensitive_matchesSouthAfricanBankPackages() {
+        listOf(
+            "za.co.fnb.connect.itt",
+            "capitec.acuity.mobile.prod",
+            "com.sbg.mobile.phone",
+            "za.co.nedbank",
+            "com.barclays.absa.banking",
+            "bank.discovery.banking.production.release",
+            "za.co.gotyme",
+            "consumer.cbsa.smartapp",
+            "za.co.absa.absaaccess"
+        ).forEach { assertTrue("Expected $it to be protected", SensitiveAppGuard.isSensitive(it)) }
+    }
+
     // ── isSensitive: similar but unrelated ────────────────────────────────
 
     @Test
@@ -102,6 +117,20 @@ class SensitiveAppGuardTest {
         assertTrue(SensitiveAppGuard.isSensitiveLabel("Open Nubank now"))
         assertTrue(SensitiveAppGuard.isSensitiveLabel("Nubank Wallet"))
         assertTrue(SensitiveAppGuard.isSensitiveLabel("My PicPay"))
+    }
+
+    @Test
+    fun isSensitiveLabel_matchesSouthAfricanBankNames() {
+        listOf(
+            "FNB Banking App",
+            "Capitec Bank",
+            "Standard Bank",
+            "Nedbank Money",
+            "Absa Banking App",
+            "Discovery Bank",
+            "GoTyme Bank",
+            "TymeBank"
+        ).forEach { assertTrue("Expected $it to be protected", SensitiveAppGuard.isSensitiveLabel(it)) }
     }
 
     @Test
