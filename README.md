@@ -21,7 +21,7 @@ Google sign-in, Google Play, Aptoide, Stripe, or a store subscription.
 
 - An Android 10+ phone or emulator
 - USB debugging enabled on the phone
-- Android Studio with Android SDK 35 and JDK 17
+- Android Studio with Android SDK 37 and JDK 17
 - Elixir 1.19 with Erlang/OTP 28
 - Docker with Docker Compose, used for PostgreSQL
 - One supported LLM API key
@@ -123,7 +123,7 @@ cp local.properties.example local.properties
 
 If you are already at the repository root, use `cd omni-mobile` instead. The
 community app uses package ID `com.omni.orb.community` and connects to
-`http://127.0.0.1:4000` by default.
+`http://localhost:4000` by default for USB-connected devices. For an Android emulator, set `OMNI_COMMUNITY_BACKEND_URL=http://10.0.2.2:4000` before building. Debug builds permit cleartext HTTP only to localhost and the Android Emulator host alias; release builds require HTTPS.
 
 To use a remote backend instead of USB forwarding, edit
 `omni-mobile/local.properties` before building:
