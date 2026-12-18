@@ -340,7 +340,7 @@ class AgentController private constructor(private val app: OmniApplication) {
                 addLog("Done: ${done.reason}")
                 speak(done.reason)
                 // Offer user to confirm memory save
-                if (executedActions.isNotEmpty() && app.settingsRepository.memoryEnabled.first()) {
+                if (done.success && executedActions.isNotEmpty() && app.settingsRepository.memoryEnabled.first()) {
                     _pendingMemory.value = PendingMemory(goal, executedActions.toList(), targetApp.ifBlank { fgApp }, step)
                 }
                 return
