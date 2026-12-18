@@ -77,7 +77,7 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        screenshotExecutor.shutdownNow()
+        screenshotExecutor.shutdown()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -762,7 +762,8 @@ class OmniAccessibilityService : AccessibilityService() {
 
         // Await the callback without blocking the main thread. The callback runs
         // on a dedicated worker and copies the hardware buffer before closing it.
-        val scaledInput = suspendCancellableCoroutine<Bitmap?> { continuation ->
+        val scaledInput = withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<Bitmap?> { continuation ->
             try {
                 takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
                     object : TakeScreenshotCallback {
@@ -800,6 +801,7 @@ class OmniAccessibilityService : AccessibilityService() {
             } catch (e: Exception) {
                 Log.e(TAG, "takeScreenshot exception: ${e.message}")
                 if (continuation.isActive) continuation.resume(null)
+            }
             }
         } ?: return null
 
