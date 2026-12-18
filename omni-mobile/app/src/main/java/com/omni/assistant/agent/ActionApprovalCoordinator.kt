@@ -19,9 +19,6 @@ class ActionApprovalCoordinator(
     private val _pendingPrompt = MutableStateFlow<ActionApprovalPrompt?>(null)
     val pendingPrompt: StateFlow<ActionApprovalPrompt?> = _pendingPrompt.asStateFlow()
 
-    private var actionDescriptor: String? = null
-    private var screenSignature: String? = null
-
     /**
      * Replaces any previous request and publishes the new prompt. If prompt
      * construction fails, the ticket is cancelled and no pending UI is shown.
@@ -39,14 +36,10 @@ class ActionApprovalCoordinator(
             val prompt = promptFactory(ticket.id, ticket.expiresAtMillis)
             require(prompt.ticketId == ticket.id) { "Prompt ticket ID does not match issued ticket" }
             require(prompt.expiresAtElapsedRealtime == ticket.expiresAtMillis) { "Prompt expiry does not match issued ticket" }
-            this.actionDescriptor = actionDescriptor
-            this.screenSignature = screenSignature
             _pendingPrompt.value = prompt
             prompt
         } catch (error: Throwable) {
             gate.cancel()
-            this.actionDescriptor = null
-            this.screenSignature = null
             _pendingPrompt.value = null
             throw error
         }
@@ -95,8 +88,6 @@ class ActionApprovalCoordinator(
     fun hasPendingApproval(): Boolean = _pendingPrompt.value != null
 
     private fun clearLocalState() {
-        actionDescriptor = null
-        screenSignature = null
         _pendingPrompt.value = null
     }
 }
