@@ -35,6 +35,16 @@ object SensitiveAppGuard {
         "com.wise.android",
         "com.google.android.apps.walletnfcrel",
         "com.google.android.apps.nbu.paisa.user",
+        // South African banking apps (official Google Play package IDs).
+        "za.co.fnb.connect.itt",
+        "capitec.acuity.mobile.prod",
+        "com.sbg.mobile.phone",
+        "za.co.nedbank",
+        "com.barclays.absa.banking",
+        "bank.discovery.banking.production.release",
+        "za.co.gotyme",
+        "consumer.cbsa.smartapp",
+        "za.co.absa.absaaccess",
     )
 
     private val SENSITIVE_KEYWORDS = listOf(
@@ -61,6 +71,17 @@ object SensitiveAppGuard {
         "sicredi",
         "sicoob",
         "btg",
+        "fnb",
+        "capitec",
+        "sbg",
+        "nedbank",
+        "absa",
+        "discovery",
+        "gotyme",
+        "tymebank",
+        "africanbank",
+        "investec",
+        "bankzero",
     )
 
     private val SENSITIVE_LABELS = listOf(
@@ -84,6 +105,17 @@ object SensitiveAppGuard {
         "clear",
         "sicredi",
         "sicoob",
+        "fnb",
+        "capitec",
+        "standard bank",
+        "nedbank",
+        "absa",
+        "discovery bank",
+        "gotyme",
+        "tymebank",
+        "african bank",
+        "investec",
+        "bank zero",
     )
 
     private val LAUNCHER_PACKAGES = setOf(
