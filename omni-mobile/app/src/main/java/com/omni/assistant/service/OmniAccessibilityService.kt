@@ -109,6 +109,9 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        // Never allow an agent to keep using a destroyed AccessibilityService.
+        // A safe reconnect will clear this only after rechecking the foreground app.
+        suspended.value = true
         if (instance === this) instance = null
         super.onDestroy()
     }
