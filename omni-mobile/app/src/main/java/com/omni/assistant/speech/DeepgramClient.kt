@@ -171,6 +171,11 @@ class DeepgramClient(
         recordingJob = null
         releaseAudioRecord()
         webSocket = null
+        commandFinalizeJob?.cancel()
+        commandFinalizeJob = null
+        emptyCommandFinals = 0
+        emptyWakeFinals = 0
+        noCommandReported = false
         synchronized(pendingAudio) {
             pendingAudio.clear()
             pendingBytes = 0
