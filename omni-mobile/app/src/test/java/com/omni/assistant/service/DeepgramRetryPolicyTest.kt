@@ -23,6 +23,7 @@ class DeepgramRetryPolicyTest {
         assertTrue(DeepgramRetryPolicy.isFatalMicrophoneError("Microphone permission not granted"))
         assertTrue(DeepgramRetryPolicy.isFatalMicrophoneError("No microphone source could enter recording state"))
         assertTrue(DeepgramRetryPolicy.isFatalMicrophoneError("Microphone stream is silent"))
+        assertTrue(DeepgramRetryPolicy.isFatalMicrophoneError("Invalid microphone buffer size"))
         assertFalse(DeepgramRetryPolicy.isFatalMicrophoneError("Speech connection failed"))
     }
 
@@ -30,6 +31,7 @@ class DeepgramRetryPolicyTest {
     fun identifiesAuthenticationFailures() {
         assertTrue(DeepgramRetryPolicy.isFatalSessionError("Speech session failed (HTTP 401)"))
         assertTrue(DeepgramRetryPolicy.isFatalSessionError("HTTP 403 forbidden"))
+        assertTrue(DeepgramRetryPolicy.isFatalSessionError("Deepgram error event (code=401)"))
         assertFalse(DeepgramRetryPolicy.isFatalSessionError("HTTP 503"))
     }
 }
