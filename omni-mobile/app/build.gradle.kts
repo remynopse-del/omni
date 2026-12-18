@@ -38,6 +38,21 @@ android {
         )
         .get()
         .let(::escapedBuildConfigString)
+
+    // Community release builds must not silently ship with the debug-only
+    // localhost HTTP default, which the release network policy correctly blocks.
+    val communityReleaseRequested = gradle.startParameter.taskNames.any { taskName ->
+        taskName.contains("CommunityRelease", ignoreCase = true) ||
+            taskName.equals("assembleRelease", ignoreCase = true) ||
+            taskName.equals("bundleRelease", ignoreCase = true)
+    }
+    if (communityReleaseRequested && !communityBackendUrl.startsWith("https://", ignoreCase = true)) {
+        throw GradleException(
+            "Community release builds require an HTTPS OMNI_COMMUNITY_BACKEND_URL. " +
+                "Set it in gradle.properties, local.properties, or the environment."
+        )
+    }
+
     val localBackendUrl = localProperties.getProperty("OMNI_DEBUG_BACKEND_URL")
         ?.takeIf { it.isNotBlank() }
         ?: localProperties.getProperty("OMNI_BACKEND_URL")
