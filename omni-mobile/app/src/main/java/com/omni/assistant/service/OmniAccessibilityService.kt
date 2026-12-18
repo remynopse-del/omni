@@ -170,17 +170,41 @@ class OmniAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun redactSensitiveRegions(bitmap: Bitmap, elements: List<ScreenElement>) {
+        val sensitiveBounds = elements
+            .filter { it.text == "[sensitive input redacted]" }
+            .mapNotNull { it.bounds }
+        if (sensitiveBounds.isEmpty()) return
+
+        val canvas = Canvas(bitmap)
+        val paint = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+            isAntiAlias = false
+        }
+        for (bounds in sensitiveBounds) {
+            val left = (bounds.left - 6).coerceAtLeast(0).toFloat()
+            val top = (bounds.top - 6).coerceAtLeast(0).toFloat()
+            val right = (bounds.right + 6).coerceAtMost(bitmap.width).toFloat()
+            val bottom = (bounds.bottom + 6).coerceAtMost(bitmap.height).toFloat()
+            if (right > left && bottom > top) {
+                canvas.drawRect(left, top, right, bottom, paint)
+            }
+        }
+    }
+
     private fun buildElementTree(node: AccessibilityNodeInfo, depth: Int = 0): List<ScreenElement> {
         if (depth > 10) return emptyList()
         val elements = mutableListOf<ScreenElement>()
         val bounds = android.graphics.Rect()
         node.getBoundsInScreen(bounds)
 
+        val sensitiveInput = isSensitiveInputNode(node)
         val element = ScreenElement(
             id = node.viewIdResourceName ?: "n_${bounds.left}_${bounds.top}_${bounds.right}_${bounds.bottom}",
             type = node.className?.toString()?.substringAfterLast('.') ?: "View",
-            text = node.text?.toString(),
-            contentDescription = node.contentDescription?.toString(),
+            text = if (sensitiveInput) "[sensitive input redacted]" else node.text?.toString(),
+            contentDescription = if (sensitiveInput) null else node.contentDescription?.toString(),
             bounds = Rect(bounds.left, bounds.top, bounds.right, bounds.bottom),
             isClickable = node.isClickable,
             isEditable = node.isEditable,
@@ -885,6 +909,10 @@ class OmniAccessibilityService : AccessibilityService() {
             sw.recycle()
             return null
         }
+        // Mask credential/payment fields before any screenshot or accessibility text
+        // is sent to the model. ScreenElement bounds are in display coordinates.
+        redactSensitiveRegions(sw, elements)
+
         val scale = 720f / sw.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
