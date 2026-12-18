@@ -10,7 +10,14 @@ class ActionSafetyPolicyTest {
         listOf(
             "Send", "Send message", "Publish post", "Call", "Book now",
             "Place order", "Checkout", "Pay now", "Confirm", "Delete",
-            "Enviar", "Pagar", "Reservar", "Supprimer", "送信", "支付"
+            "Enviar", "Pagar", "Reservar", "Supprimer", "送信", "支付",
+            "Enviar pedido", "Comprar ahora", "Transferir", "Eliminar",
+            "Enviare", "Pagare", "Acquista", "Rimuovi",
+            "Bestellen", "Betalen", "Verwijderen",
+            "보내기", "결제", "삭제",
+            "إرسال", "دفع", "حذف",
+            "Отправить", "Оплатить", "Удалить",
+            "付款", "刪除"
         ).forEach { label ->
             assertTrue("Expected '$label' to require approval", ActionSafetyPolicy.requiresApproval(label))
         }
