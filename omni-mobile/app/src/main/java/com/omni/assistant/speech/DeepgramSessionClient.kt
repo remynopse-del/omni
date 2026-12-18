@@ -48,11 +48,11 @@ class DeepgramSessionClient(private val app: OmniApplication) {
         val response = client.newCall(request).execute()
         val responseBody = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
-            throw IOException("Speech session failed (${response.code}): ${responseBody.take(200)}")
+            throw IOException("Speech session failed (HTTP ${response.code})")
         }
         val json = gson.fromJson(responseBody, JsonObject::class.java)
         val url = json.get("url")?.asString ?: throw IOException("Speech session missing URL")
-        Log.d(TAG, "Deepgram session url=$url")
+        Log.d(TAG, "Deepgram session request configured")
 
         DeepgramSession(
             url = url,
