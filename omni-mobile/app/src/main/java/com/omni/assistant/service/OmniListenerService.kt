@@ -104,13 +104,24 @@ class OmniListenerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        super.onDestroy()
-        wakeLock?.release()
-        wakeLock = null
-        returnToWakeJob?.cancel()
+        cancelReturnToWake()
+        preProvisionJob?.cancel()
+        activeCommandId++
+        isListeningForWakeWord = false
+        isListeningForCommand = false
+        commandRecorder?.let { recorder -> runCatching { recorder.stop() } }
+        commandRecorder = null
         speechRecognizer?.destroy()
+        speechRecognizer = null
         deepgramClient?.stop()
+        deepgramClient = null
+        activeDeepgramMode = null
+        activeDeepgramConfig = null
+        preProvisionedSession = null
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
         scope.cancel()
+        super.onDestroy()
     }
 
     // ─── Settings ────────────────────────────────────────────────────────────

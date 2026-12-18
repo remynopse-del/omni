@@ -90,7 +90,8 @@ class MainActivity : ComponentActivity() {
             val onboardingComplete = repo.onboardingComplete.first()
             val subscriptionActive = repo.subscriptionStatus.first() == "active" &&
                 repo.subscriptionPlan.first() != "free"
-            if (authToken.isBlank() || !onboardingComplete || !subscriptionActive) {
+            val wakeWordEnabled = repo.wakeWordEnabled.first()
+            if (authToken.isBlank() || !onboardingComplete || !subscriptionActive || !wakeWordEnabled) {
                 Log.d("OmniMain", "Skipping wake word until sign-in, subscription, and onboarding complete")
                 return@launch
             }
@@ -120,7 +121,9 @@ class MainActivity : ComponentActivity() {
     }
 
     fun stopListenerService() {
-        sendServiceAction(OmniListenerService.ACTION_STOP)
+        // stopService is a no-op when the listener is absent; unlike sending an
+        // ACTION_STOP start command, it cannot accidentally create a new mic FGS.
+        stopService(Intent(this, OmniListenerService::class.java))
     }
 
     fun stopCommandListening() {

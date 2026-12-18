@@ -102,6 +102,7 @@ fun OmniApp(agentController: AgentController) {
             .distinctUntilChanged()
             .collect { state ->
                 if (state.canSyncService) activity.startWakeWordIfReady()
+                else activity.stopListenerService()
             }
     }
 
@@ -244,7 +245,7 @@ private data class WakeServiceState(
     val wakeWordEnabled: Boolean,
 ) {
     val canSyncService: Boolean
-        get() = signedIn && onboardingComplete && subscriptionActive
+        get() = signedIn && onboardingComplete && subscriptionActive && wakeWordEnabled
 }
 
 @Composable
