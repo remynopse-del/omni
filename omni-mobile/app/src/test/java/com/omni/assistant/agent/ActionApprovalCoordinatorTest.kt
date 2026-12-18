@@ -9,9 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ActionApprovalCoordinatorTest {
-    private fun coordinator(): ActionApprovalCoordinator = ActionApprovalCoordinator(
-        ActionApprovalGate(idFactory = { "ticket-1" }),
-    )
+    private fun coordinator(): ActionApprovalCoordinator {
+        var nextId = 0
+        return ActionApprovalCoordinator(
+            ActionApprovalGate(idFactory = { "ticket-${++nextId}" }),
+        )
+    }
 
     private fun request(coordinator: ActionApprovalCoordinator): ActionApprovalPrompt =
         coordinator.request("action:send:alice", "screen:chat:alice", 1_000L) { id, expiry ->
