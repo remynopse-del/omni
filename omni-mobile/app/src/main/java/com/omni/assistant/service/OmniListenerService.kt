@@ -462,14 +462,15 @@ class OmniListenerService : Service() {
                         deepgramClient = null
                         activeDeepgramMode = null
                         activeDeepgramConfig = null
+                        if (DeepgramRetryPolicy.isFatalMicrophoneError(error)) {
+                            isListeningForCommand = false
+                            isListeningForWakeWord = false
+                            updateNotification("Microphone unavailable. Check permission and microphone settings.")
+                            return@launch
+                        }
                         if (isListeningForCommand) {
                             Log.d(TAG, "Falling back to built-in recognizer after Deepgram error")
                             startBuiltinRecognizer(wakeWordMode = false)
-                            return@launch
-                        }
-                        if (DeepgramRetryPolicy.isFatalMicrophoneError(error)) {
-                            isListeningForWakeWord = false
-                            updateNotification("Microphone unavailable. Check permission and microphone settings.")
                             return@launch
                         }
                         if (DeepgramRetryPolicy.isFatalSessionError(error)) {
