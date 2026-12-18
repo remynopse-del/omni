@@ -48,9 +48,33 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         bankingProtectionActive.value = false
-        // disableSelf() tears down this service during a protected-app transition.
-        // When the user explicitly re-enables Omni, clear the stale suspension flag
-        // so a waiting task does not remain paused forever.
+
+        // Re-check the actual foreground window before resuming. The user may
+        // have re-enabled Accessibility while a protected app was still open.
+        val root = rootInActiveWindow
+        val pkg = try {
+            root?.packageName?.toString().orEmpty()
+        } finally {
+            root?.recycle()
+        }
+        if (pkg.isBlank() || pkg == "com.android.systemui") {
+            // Fail closed until Android reports a known foreground application.
+            suspended.value = true
+            return
+        }
+
+        foregroundPackage.value = pkg
+        if (SensitiveAppGuard.isSensitive(pkg)) {
+            suspended.value = true
+            disableForSensitiveApp(pkg)
+            return
+        }
+        if (SensitiveAppGuard.isLauncher(pkg) && launcherShowsSensitiveApp()) {
+            suspended.value = true
+            disableForSensitiveApp("$pkg launcher target")
+            return
+        }
+
         suspended.value = false
     }
 
@@ -59,17 +83,25 @@ class OmniAccessibilityService : AccessibilityService() {
         if (!isForegroundTransitionEvent(event.eventType)) return
 
         val pkg = resolveForegroundPackage(event) ?: return
-        if (pkg == "com.android.systemui") return
-
         foregroundPackage.value = pkg
+        if (pkg == "com.android.systemui") {
+            suspended.value = true
+            return
+        }
+
         val sensitive = SensitiveAppGuard.isSensitive(pkg)
-        suspended.value = sensitive
         if (sensitive) {
+            suspended.value = true
             disableForSensitiveApp(pkg)
             return
         }
 
+        // A safe foreground transition clears the stale protection latch so a
+        // later sensitive-app transition can disable the service again.
+        bankingProtectionActive.value = false
+        suspended.value = false
         if (SensitiveAppGuard.isLauncher(pkg) && launcherShowsSensitiveApp()) {
+            suspended.value = true
             disableForSensitiveApp("$pkg launcher target")
         }
     }
