@@ -98,7 +98,7 @@ fun OmniApp(agentController: AgentController) {
                     onboardingComplete = onboardingComplete,
                     subscriptionActive = subscriptionStatus == "active" && subscriptionPlan != "free",
                     wakeWordEnabled = wakeWordEnabled,
-                    speechProvider = "deepgram",
+                    speechProvider = "",
                 )
             },
             app.settingsRepository.speechProvider,
