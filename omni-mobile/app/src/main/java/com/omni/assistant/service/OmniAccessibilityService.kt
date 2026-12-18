@@ -41,8 +41,8 @@ class OmniAccessibilityService : AccessibilityService() {
     // Screenshot callbacks must not be queued behind a main-thread caller that is
     // synchronously waiting for them. A dedicated executor also keeps bitmap copies
     // off the UI thread.
-    private val screenshotExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "OmniScreenshotCallback").apply { isDaemon = true }
+    private val screenshotExecutor = java.util.concurrent.Executor { command ->
+        Thread(command, "OmniScreenshotCallback").apply { isDaemon = true }.start()
     }
 
     override fun onServiceConnected() {
@@ -77,7 +77,6 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        screenshotExecutor.shutdown()
         if (instance === this) instance = null
         super.onDestroy()
     }
