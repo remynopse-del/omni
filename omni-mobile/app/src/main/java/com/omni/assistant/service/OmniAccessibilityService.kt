@@ -75,12 +75,6 @@ class OmniAccessibilityService : AccessibilityService() {
             disableForSensitiveApp(pkg)
             return
         }
-        if (SensitiveAppGuard.isLauncher(pkg) && launcherShowsSensitiveApp()) {
-            suspended.value = true
-            disableForSensitiveApp("$pkg launcher target")
-            return
-        }
-
         suspended.value = false
     }
 
@@ -117,10 +111,6 @@ class OmniAccessibilityService : AccessibilityService() {
         // later sensitive-app transition can disable the service again.
         bankingProtectionActive.value = false
         suspended.value = false
-        if (SensitiveAppGuard.isLauncher(pkg) && launcherShowsSensitiveApp()) {
-            suspended.value = true
-            disableForSensitiveApp("$pkg launcher target")
-        }
     }
 
     override fun onInterrupt() {}
@@ -166,34 +156,6 @@ class OmniAccessibilityService : AccessibilityService() {
         } finally {
             root.recycle()
         }
-    }
-
-    private fun launcherShowsSensitiveApp(): Boolean {
-        val root = rootInActiveWindow ?: return false
-        return try {
-            containsSensitiveLauncherLabel(root)
-        } finally {
-            root.recycle()
-        }
-    }
-
-    private fun containsSensitiveLauncherLabel(node: AccessibilityNodeInfo, depth: Int = 0): Boolean {
-        if (depth > 8) return false
-
-        val labels = sequenceOf(node.text, node.contentDescription)
-            .mapNotNull { it?.toString() }
-        if (labels.any { SensitiveAppGuard.isSensitiveLabel(it) }) return true
-
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val found = try {
-                containsSensitiveLauncherLabel(child, depth + 1)
-            } finally {
-                child.recycle()
-            }
-            if (found) return true
-        }
-        return false
     }
 
     // ─── Screen Perception ──────────────────────────────────────────────────
@@ -269,6 +231,9 @@ class OmniAccessibilityService : AccessibilityService() {
         // fallback guard; it cannot replace a dedicated, user-confirmed approval UI.
         if (action is AgentAction.Tap) {
             val targetLabel = resolveTapTargetLabel(action)
+            if (SensitiveAppGuard.isSensitiveLabel(targetLabel)) {
+                return ActionResult(false, "Opening protected financial apps must be done manually.")
+            }
             if (ActionSafetyPolicy.requiresApproval(targetLabel)) {
                 return ActionResult(
                     false,
@@ -316,9 +281,15 @@ class OmniAccessibilityService : AccessibilityService() {
                 ActionResult(ok, if (ok) "Opened recents" else "Open recents failed")
             }
             is AgentAction.OpenApp -> {
-                val ok = openApp(action.packageName, action.name)
-                if (ok) ActionResult(true, "Opened the requested app")
-                else ActionResult(false, "Could not open the requested app; it may not be installed")
+                if (SensitiveAppGuard.isSensitive(action.packageName) ||
+                    SensitiveAppGuard.isSensitiveLabel(action.name.orEmpty())
+                ) {
+                    ActionResult(false, "Opening protected financial apps must be done manually.")
+                } else {
+                    val ok = openApp(action.packageName, action.name)
+                    if (ok) ActionResult(true, "Opened the requested app")
+                    else ActionResult(false, "Could not open the requested app; it may not be installed")
+                }
             }
             is AgentAction.OpenUrl -> {
                 val ok = openUrl(action.url)
