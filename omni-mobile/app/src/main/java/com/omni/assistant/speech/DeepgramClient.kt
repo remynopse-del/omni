@@ -395,6 +395,7 @@ class DeepgramClient(
                     }
                 }
             }
+            releaseAudioRecord()
             Log.d(TAG, "Audio capture stopped, total=${bytesSent / 1024}KB")
         }
         return true
