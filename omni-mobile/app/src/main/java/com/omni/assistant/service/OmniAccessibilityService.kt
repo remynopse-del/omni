@@ -483,15 +483,20 @@ class OmniAccessibilityService : AccessibilityService() {
     private suspend fun dispatchGestureAndAwait(gesture: GestureDescription): Boolean =
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
-                val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription) {
-                        if (continuation.isActive) continuation.resume(true)
-                    }
+                val accepted = try {
+                    dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription) {
+                            if (continuation.isActive) continuation.resume(true)
+                        }
 
-                    override fun onCancelled(gestureDescription: GestureDescription) {
-                        if (continuation.isActive) continuation.resume(false)
-                    }
-                }, null)
+                        override fun onCancelled(gestureDescription: GestureDescription) {
+                            if (continuation.isActive) continuation.resume(false)
+                        }
+                    }, null)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Gesture dispatch failed: ${error.message}")
+                    false
+                }
                 if (!accepted && continuation.isActive) continuation.resume(false)
             }
         }
@@ -499,15 +504,23 @@ class OmniAccessibilityService : AccessibilityService() {
     private suspend fun executeType(action: AgentAction.TypeText): Boolean {
         if (action.nodeId != null) {
             val initialRoot = rootInActiveWindow ?: return false
-            val initialNode = try {
-                findNodeById(initialRoot, action.nodeId)
-            } finally {
+            val initialNode = findNodeById(initialRoot, action.nodeId)
+            if (initialNode == null) {
                 initialRoot.recycle()
-            } ?: return false
+                return false
+            }
 
-            val isEditable = initialNode.isEditable
-            val focused = if (isEditable) initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK) else false
-            initialNode.recycle()
+            val isEditable = try {
+                initialNode.isEnabled && initialNode.isEditable
+            } finally {
+                if (initialNode !== initialRoot) initialNode.recycle()
+            }
+            val focused = if (isEditable) {
+                initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            } else {
+                false
+            }
+            initialRoot.recycle()
             if (!isEditable) return false
             if (focused) delay(200)
 
@@ -522,7 +535,7 @@ class OmniAccessibilityService : AccessibilityService() {
                     }
                     return freshNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 } finally {
-                    freshNode.recycle()
+                    if (freshNode !== freshRoot) freshNode.recycle()
                 }
             } finally {
                 freshRoot.recycle()
