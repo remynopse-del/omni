@@ -22,7 +22,7 @@ internal object DeepgramRetryPolicy {
 
     fun isFatalSessionError(message: String): Boolean {
         val value = message.lowercase()
-        return listOf("http 401", "http 403", "unauthorized", "forbidden", "invalid token")
-            .any(value::contains)
+        return value.contains("401") || value.contains("403") ||
+            listOf("unauthorized", "forbidden", "invalid token").any(value::contains)
     }
 }
