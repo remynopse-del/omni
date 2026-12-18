@@ -57,20 +57,43 @@ class OmniListenerService : Service() {
     override fun onCreate() {
         super.onCreate()
         agentController = AgentController.getInstance(application as OmniApplication)
-
-        // Keep CPU awake so the service survives background
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:listener").apply {
-            acquire()
-        }
-
-        startForeground(NOTIF_ID, buildNotification("Omni is listening..."))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A sticky/system restart has no user-initiated start action. Do not
+        // attempt to recreate a microphone FGS from the background on Android 12+.
+        if (intent == null) {
+            Log.w(TAG, "Ignoring system restart without an explicit listening action")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val action = intent.action
+        if (action == ACTION_STOP) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "Microphone permission missing; refusing to start listening service")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        try {
+            startForeground(NOTIF_ID, buildNotification("Omni is listening..."))
+            if (wakeLock?.isHeld != true) {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:listener").apply {
+                    acquire()
+                }
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to start microphone foreground service (${error.javaClass.simpleName})")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         scope.launch {
             reloadSettings()
-            when (intent?.action) {
+            when (action) {
                 ACTION_START_COMMAND_LISTENING -> {
                     Log.d(TAG, "Manual command listening requested")
                     cancelReturnToWake()
@@ -83,7 +106,6 @@ class OmniListenerService : Service() {
                     startedFromWakeWord = true
                     startWakeWordListening()
                 }
-                ACTION_STOP -> shutdown()
                 ACTION_STOP_COMMAND -> {
                     cancelReturnToWake()
                     activeCommandId += 1
@@ -96,7 +118,7 @@ class OmniListenerService : Service() {
                 else -> startWakeWordListening()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
