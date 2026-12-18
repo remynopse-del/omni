@@ -36,7 +36,6 @@ class OmniApplication : Application() {
             Log.d("OmniApp", "Auth token available, generating app inventory...")
             val report = appInventory.getOrGenerate()
             Log.d("OmniApp", "App inventory ready (${report.report.length} chars)")
-            Log.d("OmniApp", report.report.take(3000))
         }
     }
 
