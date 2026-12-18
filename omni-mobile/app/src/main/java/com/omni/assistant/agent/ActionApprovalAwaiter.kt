@@ -18,10 +18,17 @@ class ActionApprovalAwaiter {
      * Waits until the matching prompt is approved/cancelled or its monotonic
      * elapsed-realtime deadline is reached. Only one waiter may exist at a time.
      */
+    // Preserve the original two-argument API so existing trailing-lambda
+    // callers continue to bind their lambda to the monotonic clock provider.
     suspend fun awaitDecision(
         prompt: ActionApprovalPrompt,
         nowElapsedRealtime: () -> Long,
-        onReady: () -> Unit = {},
+    ): Boolean = awaitDecision(prompt, nowElapsedRealtime, {})
+
+    suspend fun awaitDecision(
+        prompt: ActionApprovalPrompt,
+        nowElapsedRealtime: () -> Long,
+        onReady: () -> Unit,
     ): Boolean {
         val request = Pending(prompt.ticketId, CompletableDeferred())
         synchronized(lock) {
