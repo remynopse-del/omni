@@ -21,6 +21,7 @@ class ActionApprovalAwaiter {
     suspend fun awaitDecision(
         prompt: ActionApprovalPrompt,
         nowElapsedRealtime: () -> Long,
+        onReady: () -> Unit = {},
     ): Boolean {
         val request = Pending(prompt.ticketId, CompletableDeferred())
         synchronized(lock) {
@@ -29,6 +30,9 @@ class ActionApprovalAwaiter {
         }
 
         try {
+            // Register the waiter before publishing the prompt. This closes the race
+            // where Compose can render and resolve the prompt before a waiter exists.
+            onReady()
             val remaining = try {
                 Math.subtractExact(prompt.expiresAtElapsedRealtime, nowElapsedRealtime()).coerceAtLeast(0L)
             } catch (_: ArithmeticException) {

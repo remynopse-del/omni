@@ -156,9 +156,12 @@ class AgentController private constructor(private val app: OmniApplication) {
                 ActionApprovalPrompt.create(ticketId, appPackage, action, targetLabel, expiry)
             }
         } catch (_: Exception) { return null }
-        _pendingApproval.value = prompt
         val approved = try {
-            approvalAwaiter.awaitDecision(prompt) { SystemClock.elapsedRealtime() }
+            approvalAwaiter.awaitDecision(
+                prompt = prompt,
+                nowElapsedRealtime = { SystemClock.elapsedRealtime() },
+                onReady = { _pendingApproval.value = prompt },
+            )
         } catch (cancelled: CancellationException) {
             approvalCoordinator.cancel()
             throw cancelled
