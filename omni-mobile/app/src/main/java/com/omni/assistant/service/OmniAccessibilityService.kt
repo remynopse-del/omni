@@ -29,8 +29,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 data class AnnotatedScreen(
     val screenshotBase64: String,
@@ -677,60 +675,67 @@ class OmniAccessibilityService : AccessibilityService() {
 
     // ─── Screenshot Capture ───────────────────────────────────────────────
 
-    fun captureScreenBase64(): String? {
-        if (suspended.value) return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+    private suspend fun captureScreenshotBitmap(): Bitmap? =
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { continuation ->
+                try {
+                    takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(screenshot: ScreenshotResult) {
+                                val softwareBitmap = try {
+                                    val hardwareBitmap = Bitmap.wrapHardwareBuffer(
+                                        screenshot.hardwareBuffer, screenshot.colorSpace
+                                    ) ?: throw IllegalStateException("Unable to wrap screenshot buffer")
+                                    try {
+                                        hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                                            ?: throw IllegalStateException("Unable to copy screenshot bitmap")
+                                    } finally {
+                                        hardwareBitmap.recycle()
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Screenshot decode failed: ${e.message}")
+                                    null
+                                } finally {
+                                    screenshot.hardwareBuffer.close()
+                                }
 
-        var result: String? = null
-        val latch = CountDownLatch(1)
+                                if (continuation.isActive) continuation.resume(softwareBitmap)
+                                else softwareBitmap?.recycle()
+                            }
 
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor,
-            object : TakeScreenshotCallback {
-                override fun onSuccess(screenshot: ScreenshotResult) {
-                    try {
-                        val bitmap = Bitmap.wrapHardwareBuffer(
-                            screenshot.hardwareBuffer, screenshot.colorSpace
-                        ) ?: run {
-                            screenshot.hardwareBuffer.close()
-                            latch.countDown()
-                            return
+                            override fun onFailure(errorCode: Int) {
+                                Log.w(TAG, "Screenshot failed: $errorCode")
+                                if (continuation.isActive) continuation.resume(null)
+                            }
                         }
-                        // Scale down to reduce payload size — 720px wide is enough for the LLM
-                        val scale = 720f / bitmap.width.coerceAtLeast(1)
-                        val scaled = if (scale < 1f) {
-                            Bitmap.createScaledBitmap(
-                                bitmap,
-                                (bitmap.width * scale).toInt(),
-                                (bitmap.height * scale).toInt(),
-                                true
-                            )
-                        } else bitmap
-
-                        val stream = ByteArrayOutputStream()
-                        // Copy to software bitmap if needed (hardware bitmaps can't compress directly)
-                        val swBitmap = scaled.copy(Bitmap.Config.ARGB_8888, false)
-                        swBitmap.compress(Bitmap.CompressFormat.JPEG, 60, stream)
-                        result = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-
-                        if (swBitmap != scaled) swBitmap.recycle()
-                        if (scaled != bitmap) scaled.recycle()
-                        bitmap.recycle()
-                        screenshot.hardwareBuffer.close()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Screenshot encode failed: ${e.message}")
-                    }
-                    latch.countDown()
-                }
-
-                override fun onFailure(errorCode: Int) {
-                    Log.w(TAG, "Screenshot failed: errorCode=$errorCode")
-                    latch.countDown()
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "takeScreenshot exception: ${e.message}")
+                    if (continuation.isActive) continuation.resume(null)
                 }
             }
-        )
+        }
 
-        latch.await(3, TimeUnit.SECONDS)
-        return result
+    suspend fun captureScreenBase64(): String? {
+        if (suspended.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val bitmap = captureScreenshotBitmap() ?: return null
+        val scale = 720f / bitmap.width.coerceAtLeast(1)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+            ).also { bitmap.recycle() }
+        } else bitmap
+
+        return try {
+            val stream = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 60, stream)
+            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            scaled.recycle()
+        }
     }
 
     // ─── Annotated Screenshot (Set-of-Marks) ──────────────────────────────
@@ -772,59 +777,16 @@ class OmniAccessibilityService : AccessibilityService() {
         // Cap at 40 marks max to keep the legend readable
         val capped = interactive.take(40)
 
-        // Await the callback without blocking the main thread. The callback runs
-        // on a dedicated worker and copies the hardware buffer before closing it.
-        val scaledInput = withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine<Bitmap?> { continuation ->
-            try {
-                takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(screenshot: ScreenshotResult) {
-                            val softwareBitmap = try {
-                                val hardwareBitmap = Bitmap.wrapHardwareBuffer(
-                                    screenshot.hardwareBuffer, screenshot.colorSpace
-                                ) ?: throw IllegalStateException("Unable to wrap screenshot buffer")
-                                try {
-                                    hardwareBitmap.copy(Bitmap.Config.ARGB_8888, true)
-                                        ?: throw IllegalStateException("Unable to copy screenshot bitmap")
-                                } finally {
-                                    hardwareBitmap.recycle()
-                                }
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Screenshot decode failed: ${e.message}")
-                                null
-                            } finally {
-                                screenshot.hardwareBuffer.close()
-                            }
-
-                            if (continuation.isActive) {
-                                continuation.resume(softwareBitmap)
-                            } else {
-                                softwareBitmap?.recycle()
-                            }
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            Log.w(TAG, "Screenshot failed: $errorCode")
-                            if (continuation.isActive) continuation.resume(null)
-                        }
-                    }
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "takeScreenshot exception: ${e.message}")
-                if (continuation.isActive) continuation.resume(null)
-            }
-            }
-        } ?: return null
-
-        // The callback already returned a mutable software bitmap.
-        val sw = scaledInput
-        // Scale down to 720px wide.
+        // Await capture asynchronously; no main-thread latch or blocking wait.
+        val sw = captureScreenshotBitmap() ?: return null
         val scale = 720f / sw.width.coerceAtLeast(1)
         val scaled = if (scale < 1f) {
-            val s = Bitmap.createScaledBitmap(sw, (sw.width * scale).toInt(), (sw.height * scale).toInt(), true)
-            sw.recycle()
-            s
+            Bitmap.createScaledBitmap(
+                sw,
+                (sw.width * scale).toInt().coerceAtLeast(1),
+                (sw.height * scale).toInt().coerceAtLeast(1),
+                true,
+            ).also { sw.recycle() }
         } else sw
 
         // Draw numbered marks
