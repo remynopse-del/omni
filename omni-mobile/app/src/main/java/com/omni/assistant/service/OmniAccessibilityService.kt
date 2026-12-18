@@ -288,12 +288,7 @@ class OmniAccessibilityService : AccessibilityService() {
                 if (ok) ActionResult(true, "Tapped $target")
                 else ActionResult(false, "Tap failed on $target — element may have moved or is not interactable")
             }
-            is AgentAction.TypeText -> {
-                val ok = executeType(action)
-                val target = action.nodeId ?: action.x?.let { "(${action.x}, ${action.y})" } ?: "focused field"
-                if (ok) ActionResult(true, "Entered text into $target")
-                else ActionResult(false, "Type failed — no editable field at $target. Try tapping the input field first, then type.")
-            }
+            is AgentAction.TypeText -> executeType(action)
             is AgentAction.Swipe -> {
                 val ok = executeSwipe(action)
                 if (ok) ActionResult(true, "Swiped ${action.direction}")
@@ -556,18 +551,29 @@ class OmniAccessibilityService : AccessibilityService() {
             }
         } ?: false
 
-    private suspend fun executeType(action: AgentAction.TypeText): Boolean {
+    private suspend fun executeType(action: AgentAction.TypeText): ActionResult {
+        val target = action.nodeId ?: action.x?.let { "(${action.x}, ${action.y})" } ?: "focused field"
+        fun failed() = ActionResult(
+            false,
+            "Type failed — no editable field at $target. Try tapping the input field first, then type."
+        )
+        fun sensitiveBlocked() = ActionResult(
+            false,
+            "Sensitive input fields must be completed manually."
+        )
+
         if (action.nodeId != null) {
-            val initialRoot = rootInActiveWindow ?: return false
+            val initialRoot = rootInActiveWindow ?: return failed()
             val initialNode = findNodeById(initialRoot, action.nodeId)
             if (initialNode == null) {
                 initialRoot.recycle()
-                return false
+                return failed()
             }
 
             val isEditable: Boolean
             val focusAccepted: Boolean
             try {
+                if (isSensitiveInputNode(initialNode)) return sensitiveBlocked()
                 isEditable = initialNode.isEnabled && initialNode.isEditable
                 focusAccepted = if (isEditable) {
                     initialNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -578,19 +584,24 @@ class OmniAccessibilityService : AccessibilityService() {
                 if (initialNode !== initialRoot) initialNode.recycle()
                 initialRoot.recycle()
             }
-            if (!isEditable) return false
+            if (!isEditable) return failed()
             if (focusAccepted) delay(200)
 
             // Reacquire the node after focus changes; never type through a stale node handle.
-            val freshRoot = rootInActiveWindow ?: return false
+            val freshRoot = rootInActiveWindow ?: return failed()
             try {
-                val freshNode = findNodeById(freshRoot, action.nodeId) ?: return false
+                val freshNode = findNodeById(freshRoot, action.nodeId) ?: return failed()
                 try {
-                    if (!freshNode.isEnabled || !freshNode.isEditable) return false
+                    if (isSensitiveInputNode(freshNode)) return sensitiveBlocked()
+                    if (!freshNode.isEnabled || !freshNode.isEditable) return failed()
                     val args = Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
                     }
-                    return freshNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    return if (freshNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        ActionResult(true, "Entered text into input field")
+                    } else {
+                        failed()
+                    }
                 } finally {
                     if (freshNode !== freshRoot) freshNode.recycle()
                 }
@@ -600,25 +611,52 @@ class OmniAccessibilityService : AccessibilityService() {
         }
 
         if (action.x != null && action.y != null) {
-            if (!performTapGesture(action.x.toFloat(), action.y.toFloat())) return false
+            if (!performTapGesture(action.x.toFloat(), action.y.toFloat())) return failed()
             delay(300)
         }
 
-        val root = rootInActiveWindow ?: return false
+        val root = rootInActiveWindow ?: return failed()
         try {
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return failed()
             try {
-                if (!focused.isEnabled || !focused.isEditable) return false
+                if (isSensitiveInputNode(focused)) return sensitiveBlocked()
+                if (!focused.isEnabled || !focused.isEditable) return failed()
                 val args = Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
                 }
-                return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                return if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    ActionResult(true, "Entered text into input field")
+                } else {
+                    failed()
+                }
             } finally {
                 focused.recycle()
             }
         } finally {
             root.recycle()
         }
+    }
+
+    private fun isSensitiveInputNode(node: AccessibilityNodeInfo): Boolean {
+        if (node.isPassword) return true
+        val labels = mutableListOf<String>()
+        node.text?.let { labels.add(it.toString()) }
+        node.hintText?.let { labels.add(it.toString()) }
+        node.contentDescription?.let { labels.add(it.toString()) }
+        node.viewIdResourceName?.let { labels.add(it) }
+
+        val parent = node.parent
+        if (parent != null) {
+            try {
+                parent.text?.let { labels.add(it.toString()) }
+                parent.hintText?.let { labels.add(it.toString()) }
+                parent.contentDescription?.let { labels.add(it.toString()) }
+                parent.viewIdResourceName?.let { labels.add(it) }
+            } finally {
+                parent.recycle()
+            }
+        }
+        return SensitiveInputPolicy.isSensitive(labels.joinToString(" "))
     }
 
     private suspend fun executeSwipe(action: AgentAction.Swipe): Boolean {
