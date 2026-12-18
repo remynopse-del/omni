@@ -430,19 +430,7 @@ class AgentController private constructor(private val app: OmniApplication) {
         speak("I reached the step limit and couldn't complete the task.")
     }
 
-    private fun actionSignature(action: AgentAction): String = when (action) {
-        is AgentAction.Tap -> "tap:${action.nodeId ?: "${action.x},${action.y}"}"
-        is AgentAction.TypeText -> "type:${action.nodeId ?: "${action.x},${action.y}"}:${action.text.take(20)}"
-        is AgentAction.Swipe -> "swipe:${action.direction}"
-        is AgentAction.Scroll -> "scroll:${action.direction}:${action.nodeId}"
-        is AgentAction.PressBack -> "press_back"
-        is AgentAction.PressHome -> "press_home"
-        is AgentAction.PressRecents -> "press_recents"
-        is AgentAction.OpenApp -> "open_app:${action.packageName}"
-        is AgentAction.OpenUrl -> "open_url:${action.url.take(30)}"
-        is AgentAction.Wait -> "wait:${action.ms}"
-        is AgentAction.Done -> "done"
-    }
+    private fun actionSignature(action: AgentAction): String = ActionSignature.of(action)
 
     private fun buildStepWarnings(consecutiveUnchanged: Int, step: Int, maxSteps: Int, recentActions: List<String>): String? {
         val warnings = mutableListOf<String>()
