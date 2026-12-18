@@ -139,17 +139,19 @@ class DeepgramClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Log.e(TAG, "WebSocket transport failed (${t.javaClass.simpleName})")
+                Log.e(TAG, "WebSocket transport failed (${t.javaClass.simpleName})")
                 wsOpen = false
-                isRecording = false
-                onError("Speech connection failed")
+                if (!intentionallyStopping) {
+                    stopAudioCaptureAfterSocketFailure()
+                    onError("Speech connection failed")
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 Log.d(TAG, "WebSocket closed (code=$code)")
                 wsOpen = false
-                isRecording = false
                 if (!intentionallyStopping) {
+                    stopAudioCaptureAfterSocketFailure()
                     onError("Speech connection closed (code=$code)")
                 }
             }
@@ -157,16 +159,26 @@ class DeepgramClient(
         } catch (error: Exception) {
             Log.e(TAG, "WebSocket setup failed (${error.javaClass.simpleName})")
             wsOpen = false
-            isRecording = false
-            recordingJob?.cancel()
-            recordingJob = null
-            releaseAudioRecord()
-            synchronized(pendingAudio) {
-                pendingAudio.clear()
-                pendingBytes = 0
-            }
+            stopAudioCaptureAfterSocketFailure()
             onError("Speech connection failed")
         }
+    }
+
+    @Synchronized
+    private fun stopAudioCaptureAfterSocketFailure() {
+        isRecording = false
+        recordingJob?.cancel()
+        recordingJob = null
+        releaseAudioRecord()
+        webSocket = null
+        synchronized(pendingAudio) {
+            pendingAudio.clear()
+            pendingBytes = 0
+        }
+        synchronized(commandAudioBuffer) {
+            commandAudioBuffer.reset()
+        }
+        commandTranscript.clear()
     }
 
     fun switchMode(newMode: ListenMode) {
