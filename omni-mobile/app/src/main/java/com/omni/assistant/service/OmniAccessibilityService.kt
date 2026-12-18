@@ -37,6 +37,10 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         bankingProtectionActive.value = false
+        // disableSelf() tears down this service during a protected-app transition.
+        // When the user explicitly re-enables Omni, clear the stale suspension flag
+        // so a waiting task does not remain paused forever.
+        suspended.value = false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
