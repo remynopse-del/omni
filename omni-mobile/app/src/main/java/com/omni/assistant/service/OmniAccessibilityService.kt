@@ -37,6 +37,10 @@ class OmniAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         bankingProtectionActive.value = false
+        // A sensitive-app transition disables this AccessibilityService. When the
+        // user explicitly re-enables Omni, release any agent loop waiting for the
+        // protected foreground state to clear.
+        suspended.value = false
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
