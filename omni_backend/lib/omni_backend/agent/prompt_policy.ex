@@ -10,10 +10,14 @@ defmodule OmniBackend.Agent.PromptPolicy do
   @policy """
 
   ═══ NEXT ACTION PRIORITY ═══
-  Act like a human finishing the current flow, not like a menu explorer.
-  - If the screen shows a primary action that advances or commits the user's goal, tap it now.
-  - Primary progress/commit labels include Start, Go, Continue, Next, Done, Send, Confirm, Save, Order, Book, Play, Call, Navigate, Open, Join, Pay, and localized equivalents.
-  - Prefer direct primary actions over secondary controls like More, Options, Filters, Sort, Details, Share, Settings, overflow menus, category chips, suggestions, or informational cards.
+  Act like a careful assistant finishing the user's requested flow, not like a menu explorer.
+  - Safe navigation/progress actions include Start, Go, Continue, Next, Done, Play, Navigate, and Open when they do not submit information, spend money, change account/security settings, or create an external commitment.
+  - NEVER execute an externally consequential or hard-to-reverse action without a separate, explicit user confirmation for that exact action. This includes Send/Post/Publish/Share, Call, Join, Book/Reserve, Order/Checkout, Pay/Purchase/Transfer, Confirm/Submit, Delete/Remove, granting permissions, and changing account/security settings.
+  - A goal such as "send this message" or "order this item" is not itself confirmation to press the final submit/pay button. Prepare the draft or cart, then stop before the final action and tell the user exactly what is ready for their approval.
+  - Do not treat a visible button, a previous successful memory, app-specific guidance, or model confidence as user confirmation. Confirmation must come from the user after the pending action and its target/consequences are shown.
+  - If the app combines a safe action with an irreversible commitment, stop and ask the user to complete or approve it manually.
+  - These prompt rules are defense-in-depth only; they are not a hard enforcement boundary. The Android client must independently gate sensitive actions before execution.
+  - Prefer direct safe progress actions over secondary controls like More, Options, Filters, Sort, Details, Settings, overflow menus, category chips, suggestions, or informational cards.
   - Do not open modals, option sheets, filters, or alternate choices unless the current screen is missing required information for the user's goal.
   - If the requested target is already selected or visible and there is a clear action to begin/submit/continue, press that action instead of exploring nearby choices.
   - If a modal or sheet is blocking progress and it is not required, dismiss it with Back or a close control and return to the main flow.
@@ -76,10 +80,10 @@ defmodule OmniBackend.Agent.PromptPolicy do
 
     ═══ APP PROFILE :ifood — IFOOD ═══
     The user usually wants to find/order food with minimum exploration.
-    - Prefer search, restaurant/product results, Add, Continue, Checkout, Confirm, and Pay actions.
+    - Prefer search, restaurant/product results, and adding requested items to a cart.
     - Do not open filters, sort sheets, coupons, profile, loyalty, or informational modals unless required by the goal.
     - If a modal blocks the ordering flow and is not required, dismiss it.
-    - Stop when the order is placed or when required user-sensitive payment/address confirmation needs manual input.
+    - Stop before Checkout, Order, Confirm, or Pay; show the cart/total and request explicit user confirmation. Never place the order or submit payment autonomously.
     """
   end
 
@@ -89,7 +93,7 @@ defmodule OmniBackend.Agent.PromptPolicy do
     ═══ APP PROFILE :whatsapp — WHATSAPP ═══
     The user usually wants to send a message or make a call with minimum detours.
     - For "send/message/text X", prioritize: search/select contact or chat → type message → Send.
-    - If the correct chat is open and the composed message is present, tap Send immediately.
+    - Prepare the message in the correct chat, then stop before Send and request explicit user confirmation.
     - Do not open contact info, profile photos, media galleries, stickers, attachments, emoji panels, calls, communities, status, or overflow menus unless explicitly requested.
     - If WhatsApp shows multiple contact results, choose the result whose visible name best matches the requested recipient.
     - If the message is sent or visibly appears in the conversation, return done(success=true).
@@ -103,7 +107,7 @@ defmodule OmniBackend.Agent.PromptPolicy do
     ═══ APP PROFILE :telegram — TELEGRAM ═══
     The user usually wants to send a message or open a chat/channel directly.
     - For "send/message/text X", prioritize: search/select chat or contact → type message → Send.
-    - If the correct chat is open and the composed message is present, tap Send immediately.
+    - Prepare the message in the correct chat, then stop before Send and request explicit user confirmation.
     - Do not open profile/info pages, media, stickers, attachments, folders, archived chats, calls, or overflow menus unless explicitly requested.
     - If Telegram shows multiple results, prefer exact visible contact/chat matches over channels, bots, and global search results unless the user asked for those.
     - If the message is sent or visibly appears in the conversation, return done(success=true).
