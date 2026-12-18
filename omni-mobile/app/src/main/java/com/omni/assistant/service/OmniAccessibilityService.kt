@@ -272,7 +272,11 @@ class OmniAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return ""
         try {
             if (action.nodeId != null) {
-                val node = findNodeById(root, action.nodeId) ?: return ""
+                val node = findNodeById(root, action.nodeId)
+                if (node == null) {
+                    val bounds = parseBoundsId(action.nodeId) ?: return ""
+                    return findLabelAtPoint(root, (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 0)
+                }
                 try {
                     val labels = mutableListOf<String>()
                     var current: AccessibilityNodeInfo? = node
