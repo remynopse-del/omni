@@ -86,18 +86,24 @@ fun OmniApp(agentController: AgentController) {
     LaunchedEffect(Unit) {
         val activity = context as? MainActivity ?: return@LaunchedEffect
         combine(
-            app.settingsRepository.authToken,
-            app.settingsRepository.onboardingComplete,
-            app.settingsRepository.subscriptionStatus,
-            app.settingsRepository.subscriptionPlan,
-            app.settingsRepository.wakeWordEnabled,
-        ) { authToken, onboardingComplete, subscriptionStatus, subscriptionPlan, wakeWordEnabled ->
-            WakeServiceState(
-                signedIn = authToken.isNotBlank(),
-                onboardingComplete = onboardingComplete,
-                subscriptionActive = subscriptionStatus == "active" && subscriptionPlan != "free",
-                wakeWordEnabled = wakeWordEnabled,
-            )
+            combine(
+                app.settingsRepository.authToken,
+                app.settingsRepository.onboardingComplete,
+                app.settingsRepository.subscriptionStatus,
+                app.settingsRepository.subscriptionPlan,
+                app.settingsRepository.wakeWordEnabled,
+            ) { authToken, onboardingComplete, subscriptionStatus, subscriptionPlan, wakeWordEnabled ->
+                WakeServiceState(
+                    signedIn = authToken.isNotBlank(),
+                    onboardingComplete = onboardingComplete,
+                    subscriptionActive = subscriptionStatus == "active" && subscriptionPlan != "free",
+                    wakeWordEnabled = wakeWordEnabled,
+                    speechProvider = "deepgram",
+                )
+            },
+            app.settingsRepository.speechProvider,
+        ) { state, speechProvider ->
+            state.copy(speechProvider = speechProvider)
         }
             .distinctUntilChanged()
             .collect { state ->
@@ -243,9 +249,11 @@ private data class WakeServiceState(
     val onboardingComplete: Boolean,
     val subscriptionActive: Boolean,
     val wakeWordEnabled: Boolean,
+    val speechProvider: String,
 ) {
     val canSyncService: Boolean
-        get() = signedIn && onboardingComplete && subscriptionActive && wakeWordEnabled
+        get() = signedIn && onboardingComplete && subscriptionActive &&
+            wakeWordEnabled && speechProvider.equals("deepgram", ignoreCase = true)
 }
 
 @Composable
