@@ -160,8 +160,6 @@ class OmniListenerService : Service() {
         }
         if (!useDeepgramForAll) {
             invalidatePendingDeepgramRequest()
-            preProvisionJob?.cancel()
-            preProvisionedSession = null
             Log.d(TAG, "Skipping wake word until Deepgram speech is available. Use Start Listening button instead.")
             updateNotification("Deepgram required for wake word")
             isListeningForWakeWord = false
