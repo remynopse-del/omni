@@ -64,7 +64,7 @@ class ActionApprovalCoordinatorTest {
             )
         }
 
-        assertEquals("ticket-1", second.ticketId)
+        assertEquals("ticket-2", second.ticketId)
         assertFalse(first === coordinator.pendingPrompt.value)
         val oldAttempt = coordinator.approve(
             first.ticketId, "action:send:alice", "screen:chat:alice", 2_100L,
