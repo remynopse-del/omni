@@ -290,9 +290,13 @@ class OmniAccessibilityService : AccessibilityService() {
             }
             is AgentAction.TypeText -> executeType(action)
             is AgentAction.Swipe -> {
-                val ok = executeSwipe(action)
-                if (ok) ActionResult(true, "Swiped ${action.direction}")
-                else ActionResult(false, "Swipe ${action.direction} failed")
+                if (SwipeSafetyPolicy.requiresManualReview(getCompactScreenDescription())) {
+                    ActionResult(false, "Swipe-based confirmation controls must be completed manually.")
+                } else {
+                    val ok = executeSwipe(action)
+                    if (ok) ActionResult(true, "Swiped ${action.direction}")
+                    else ActionResult(false, "Swipe ${action.direction} failed")
+                }
             }
             is AgentAction.Scroll -> {
                 val ok = executeScroll(action)
